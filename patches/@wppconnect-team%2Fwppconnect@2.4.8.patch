@@ -1,0 +1,25 @@
+diff --git a/dist/api/layers/host.layer.js b/dist/api/layers/host.layer.js
+index 5d0457d52ad447f94efb9fe3515b100892bfa016..819cb44929a45fbcf87238aebd6cd78a930e18ed 100644
+--- a/dist/api/layers/host.layer.js
++++ b/dist/api/layers/host.layer.js
+@@ -298,6 +298,20 @@ class HostLayer {
+         this.qrLoopCancelled = true;
+     }
+     async loginByCode(phone) {
++        let authState = null;
++        for (let attempt = 0; attempt < 60 && !authState; attempt++) {
++            if (this.page.isClosed())
++                return;
++            const needScan = await (0, auth_1.needsToScan)(this.page).catch(() => null);
++            if (needScan === false)
++                return;
++            authState = await this.getQrCode();
++            if (!authState?.urlCode)
++                await (0, sleep_1.sleep)(1000);
++        }
++        if (!authState?.urlCode) {
++            throw new Error('WhatsApp Web did not initialize the authentication state needed to generate a pairing code.');
++        }
+         await (0, helpers_1.evaluateAndReturn)(this.page, async ({ phone }) => {
+             await WPP.conn.startLinkDeviceCodeForPhoneNumber(phone);
+         }, { phone });

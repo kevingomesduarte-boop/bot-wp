@@ -1,0 +1,26 @@
+{
+  "name": "divu-bot",
+  "description": "Bot de disparo automático com WPPConnect",
+  "module": "index.ts",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "bun --watch src/bot/index.ts",
+    "build": "bun build src/bot/index.ts --outdir dist --target=bun",
+    "start": "bun dist/index.js"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/uuid": "^10.0.0"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  },
+  "dependencies": {
+    "@wppconnect-team/wppconnect": "^2.4.8",
+    "uuid": "^14.0.3"
+  },
+  "patchedDependencies": {
+    "@wppconnect-team/wppconnect@2.4.8": "patches/@wppconnect-team%2Fwppconnect@2.4.8.patch"
+  }
+}
