@@ -7,7 +7,7 @@ index 5d0457d52ad447f94efb9fe3515b100892bfa016..819cb44929a45fbcf87238aebd6cd78a
      }
      async loginByCode(phone) {
 +        let authState = null;
-+        for (let attempt = 0; attempt < 60 && !authState; attempt++) {
++        for (let attempt = 0; attempt < 60 && !authState?.urlCode; attempt++) {
 +            if (this.page.isClosed())
 +                return;
 +            const needScan = await (0, auth_1.needsToScan)(this.page).catch(() => null);
