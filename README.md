@@ -1,7 +1,7 @@
 # Divu Bot
 
 Bot de gerenciamento de divulgações pelo WhatsApp, desenvolvido com
-[Bun](https://bun.com), TypeScript e [WPPConnect](https://wppconnect.io/).
+Node.js, TypeScript e [WPPConnect](https://wppconnect.io/).
 O projeto oferece um painel de administração e sessões independentes para
 clientes. Cada cliente prepara a própria fila de textos e imagens, seleciona
 os grupos da sua conta e pode controlar envios manuais ou automáticos.
@@ -46,10 +46,11 @@ correspondente. O bot não cria um número de WhatsApp separado.
 
 ## Tecnologias e estrutura
 
-- **Bun** executa o projeto, instala dependências e gera o build.
+- **Node.js** executa o projeto e gerencia dependências pelo npm.
 - **TypeScript** implementa os controladores e serviços.
 - **WPPConnect** conecta e opera as sessões do WhatsApp.
 - **Puppeteer/Chromium** é usado pelo WPPConnect para as sessões headless.
+- **esbuild** gera o bundle JavaScript de produção.
 - **Sharp** e `bmp-js` convertem imagens da fila para JPEG.
 - Os cadastros e configurações são armazenados em arquivos JSON locais.
 
@@ -69,7 +70,7 @@ Principais diretórios:
 ## Requisitos
 
 - Windows ou Linux com acesso à internet.
-- Bun instalado e disponível no `PATH`.
+- Node.js 24 ou superior e npm.
 - Uma conta de WhatsApp para o administrador.
 - Uma conta de WhatsApp para cada cliente que usará o painel.
 - Acesso de administrador aos grupos em que o bot deve publicar.
@@ -83,7 +84,7 @@ Clone o repositório, abra o terminal na pasta do projeto e instale as
 dependências:
 
 ```bash
-bun install
+npm install
 ```
 
 Antes de iniciar o bot, edite `src/config/bot.config.ts`:
@@ -117,7 +118,7 @@ de commits e de cópias públicas.
 Inicie o modo de desenvolvimento:
 
 ```bash
-bun run dev
+npm run dev
 ```
 
 Na primeira execução, acompanhe o terminal: o WPPConnect exibirá o código
@@ -278,25 +279,25 @@ forem apagados, o bot poderá perder cadastros e exigir novo pareamento.
 Para executar em desenvolvimento, com reinicialização ao alterar arquivos:
 
 ```bash
-bun run dev
+npm run dev
 ```
 
 Para validar os tipos:
 
 ```bash
-bun x tsc --noEmit
+npm run typecheck
 ```
 
 Para gerar o build de produção:
 
 ```bash
-bun run build
+npm run build
 ```
 
 O build é gravado em `dist/`. Para iniciar a versão compilada:
 
 ```bash
-bun run start
+npm run start
 ```
 
 ## Implantação na Discloud

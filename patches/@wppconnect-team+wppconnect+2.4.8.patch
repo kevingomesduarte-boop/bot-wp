@@ -1,7 +1,7 @@
-diff --git a/dist/api/layers/host.layer.js b/dist/api/layers/host.layer.js
+diff --git a/node_modules/@wppconnect-team/wppconnect/dist/api/layers/host.layer.js b/node_modules/@wppconnect-team/wppconnect/dist/api/layers/host.layer.js
 index 5d0457d52ad447f94efb9fe3515b100892bfa016..819cb44929a45fbcf87238aebd6cd78a930e18ed 100644
---- a/dist/api/layers/host.layer.js
-+++ b/dist/api/layers/host.layer.js
+--- a/node_modules/@wppconnect-team/wppconnect/dist/api/layers/host.layer.js
++++ b/node_modules/@wppconnect-team/wppconnect/dist/api/layers/host.layer.js
 @@ -298,6 +298,20 @@ class HostLayer {
          this.qrLoopCancelled = true;
      }
