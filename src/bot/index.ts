@@ -821,7 +821,7 @@ async function iniciarBot(): Promise<void> {
 
   const client = await create({
     phoneNumber: BOT_CONFIG.adminNumber,
-    session: 'admin-sessao-pareamento',
+    session: 'admin-sessao-pareamento-v2',
     headless: true,
     puppeteerOptions: {
       args: [
