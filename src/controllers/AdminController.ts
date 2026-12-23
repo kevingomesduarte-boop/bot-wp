@@ -8,17 +8,16 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import {
   createUser, findUserByNumber, updateUser, deleteUser, users,
-  createGroup, findGroupByNumber, updateGroup, deleteGroup, getGroups,
-  createMessageTemplate, findMessageTemplateByName, updateMessageTemplate, deleteMessageTemplate, getMessageTemplates,
-  getContentQueue,
+  createGroup, updateGroup, deleteGroup, getGroups,
+  getContentQueue, getSchedulerConfiguration,
   setSchedulerStatus, setSchedulerInterval, setSchedulerDeleteTime
 } from '../database/memory.db';
 import { SchedulerService } from '../services/SchedulerService';
+import { MessageService } from '../services/MessageService';
 import { runWithTenant } from '../services/TenantContext';
 import { BOT_CONFIG } from '../config/bot.config';
 
 import type { Group } from '../models/Group';
-import type { MessageTemplate } from '../models/MessageTemplate';
 import { DEFAULT_CLIENT_PERMISSIONS, type User } from '../models/User';
 import { SchedulerStatus } from '../types';
 import { WatermarkService } from '../services/WatermarkService';
@@ -248,14 +247,18 @@ export class AdminController {
       return '❌ Informe o identificador e o nome do grupo. Exemplo: /cadastrargrupo ID-DO-GRUPO Nome do grupo.';
     }
 
-    const jaExiste = findGroupByNumber(numero);
+    const chatId = this.idCompletoGrupo(numero);
+    const idNormalizado = this.normalizarIdGrupo(chatId);
+    const jaExiste = getGroups().find(grupo =>
+      this.normalizarIdGrupo(grupo.number) === idNormalizado
+    );
     if (jaExiste) {
-      return `⚠️ *Grupo já cadastrado*\n\n👥 Nome: ${nome}\n🔢 Número: ${numero}\n\nNenhuma alteração foi feita.`;
+      return `⚠️ *Grupo já cadastrado*\n\n👥 Nome: ${jaExiste.name}\n🔢 Número: ${jaExiste.number}\n\nNenhuma alteração foi feita.`;
     }
 
     const novoGrupo: Group = {
       id: uuidv4(),
-      number: numero,
+      number: chatId,
       name: nome,
       active: true,
       createdAt: new Date()
@@ -266,40 +269,232 @@ export class AdminController {
       '✅ *Grupo cadastrado com sucesso!*',
       '',
       `👥 Nome: ${nome}`,
-      `🔢 Número: ${numero}`,
+      `🔢 Número: ${chatId}`,
       '🟢 Status: Ativo',
       '',
       'Ele já poderá receber os disparos automáticos.'
     ].join('\n');
   }
 
-  // ✏️ /editargrupo NUMERO NOVONOME
-  public static editarGrupo(numero: string, novoNome: string): string {
-    if (!numero.trim() || !novoNome.trim()) {
-      return '❌ Informe o identificador e o novo nome. Exemplo: /editargrupo ID-DO-GRUPO Novo nome.';
+  // 🔎 /buscagrupo
+  public static async buscarGrupos(client: any): Promise<string> {
+    if (typeof client.getAllGroups !== 'function') {
+      return '❌ Esta sessão não suporta a busca automática de grupos.';
     }
 
-    const resultado = updateGroup(numero, { name: novoNome });
-    if (!resultado) {
-      return `❌ *Grupo não encontrado*\n\n🔎 Número informado: ${numero}\n\nℹ️ Confira os dados e tente novamente.`;
+    let gruposWhatsApp: any[];
+    try {
+      gruposWhatsApp = await client.getAllGroups();
+    } catch (erro) {
+      try {
+        if (typeof client.getAllChats !== 'function') throw erro;
+        const chats = await client.getAllChats();
+        gruposWhatsApp = (Array.isArray(chats) ? chats : [])
+          .filter(chat => String(chat?.id?._serialized ?? chat?.id ?? '').endsWith('@g.us'));
+      } catch (fallbackErro) {
+        console.error('❌ Não foi possível buscar os grupos do WhatsApp:', fallbackErro);
+        return '❌ Não consegui consultar os grupos dessa conta. Tente novamente em instantes.';
+      }
     }
-    return `✅ *Grupo atualizado!*\n\n🔢 Número: ${numero}\n👥 Novo nome: ${novoNome}`;
+
+    if (!Array.isArray(gruposWhatsApp) || gruposWhatsApp.length === 0) {
+      return '📋 Nenhum grupo foi encontrado nesta conta.';
+    }
+
+    let novos = 0;
+    let existentes = 0;
+    const encontrados: string[] = [];
+
+    for (const grupo of gruposWhatsApp) {
+      const chatId = this.idCompletoGrupo(grupo);
+      const numero = this.normalizarIdGrupo(chatId);
+      const nome = String(grupo?.name ?? grupo?.formattedTitle ?? grupo?.contact?.name ?? 'Grupo sem nome').trim();
+      if (!numero) continue;
+
+      const cadastrado = getGroups().find(item =>
+        this.normalizarIdGrupo(item.number) === numero
+      );
+      if (cadastrado) {
+        updateGroup(cadastrado.number, {
+          number: chatId,
+          name: nome || 'Grupo sem nome'
+        });
+        existentes++;
+      } else {
+        createGroup({
+          id: uuidv4(),
+          number: chatId,
+          name: nome || 'Grupo sem nome',
+          active: true,
+          createdAt: new Date()
+        });
+        novos++;
+      }
+      encontrados.push(`👥 ${nome || 'Grupo sem nome'}\n🔢 ${numero}`);
+    }
+
+    if (encontrados.length === 0) {
+      return '📋 Nenhum grupo válido foi encontrado nesta conta.';
+    }
+
+    return [
+      `🔎 *Busca concluída*`,
+      '',
+      `📥 Novos grupos: ${novos}`,
+      `✅ Já cadastrados: ${existentes}`,
+      '',
+      encontrados.join('\n──────────────\n')
+    ].join('\n');
   }
 
-  // 🗑️ /excluirgrupo NUMERO
-  public static excluirGrupo(numero: string): string {
-    const resultado = deleteGroup(numero);
-    if (!resultado) {
-      return `❌ *Grupo não encontrado*\n\n🔎 Número informado: ${numero}\n\nℹ️ Confira os dados e tente novamente.`;
+  private static normalizarIdGrupo(valor: unknown): string {
+    return String(
+      typeof valor === 'object' && valor !== null
+        ? (valor as any)._serialized ?? (valor as any).id ?? valor
+        : valor
+    ).replace(/@g\.us$/i, '').replace(/\D/g, '');
+  }
+
+  private static idCompletoGrupo(valor: unknown): string {
+    const id = String(
+      typeof valor === 'object' && valor !== null
+        ? (valor as any).id?._serialized ??
+          (valor as any).id ??
+          (valor as any).wid?._serialized ??
+          (valor as any)._serialized ??
+          ''
+        : valor
+    ).trim();
+    if (!id) return '';
+    return /@g\.us$/i.test(id) ? id : `${id}@g.us`;
+  }
+
+  private static async listarGruposParticipantes(
+    client: any
+  ): Promise<Array<{ numero: string; chatId: string; nome: string }>> {
+    let grupos: any[] = [];
+
+    if (typeof client.getAllGroups === 'function') {
+      try {
+        grupos = await client.getAllGroups();
+      } catch {
+        grupos = [];
+      }
     }
-    return `🗑️ *Grupo excluído!*\n\n🔢 Número: ${numero}\n\nEle não receberá mais mensagens de disparo.`;
+
+    if (grupos.length === 0 && typeof client.getAllChats === 'function') {
+      try {
+        const chats = await client.getAllChats();
+        grupos = (Array.isArray(chats) ? chats : [])
+          .filter(chat => String(chat?.id?._serialized ?? chat?.id ?? '').endsWith('@g.us'));
+      } catch {
+        grupos = [];
+      }
+    }
+
+    const mapa = new Map<string, { chatId: string; nome: string }>();
+    for (const grupo of grupos) {
+      const chatId = this.idCompletoGrupo(grupo);
+      const numero = this.normalizarIdGrupo(chatId);
+      if (!numero) continue;
+      const nome = String(
+        grupo?.name ??
+        grupo?.formattedTitle ??
+        grupo?.contact?.name ??
+        'Grupo sem nome'
+      ).trim();
+      mapa.set(numero, { chatId, nome: nome || 'Grupo sem nome' });
+    }
+
+    return [...mapa].map(([numero, grupo]) => ({
+      numero,
+      chatId: grupo.chatId,
+      nome: grupo.nome
+    }));
+  }
+
+  // ✅ /confirmagrupos
+  public static async confirmarGrupos(client: any): Promise<string> {
+    const participantes = await this.listarGruposParticipantes(client);
+    if (participantes.length === 0) {
+      return '❌ Não foi possível confirmar grupos ativos. Verifique se a sessão está conectada e tente novamente.';
+    }
+
+    let adicionados = 0;
+    let confirmados = 0;
+    let desativados = 0;
+    const ativos = new Set(participantes.map(grupo => grupo.numero));
+
+    for (const grupoParticipante of participantes) {
+      const existente = getGroups().find(grupo =>
+        this.normalizarIdGrupo(grupo.number) === grupoParticipante.numero
+      );
+
+      if (existente) {
+        updateGroup(existente.number, {
+          number: grupoParticipante.chatId,
+          name: grupoParticipante.nome,
+          active: true
+        });
+        confirmados++;
+      } else {
+        createGroup({
+          id: uuidv4(),
+          number: grupoParticipante.chatId,
+          name: grupoParticipante.nome,
+          active: true,
+          createdAt: new Date()
+        });
+        adicionados++;
+      }
+    }
+
+    for (const grupo of getGroups()) {
+      const numero = this.normalizarIdGrupo(grupo.number);
+      if (!ativos.has(numero) && grupo.active) {
+        updateGroup(grupo.number, { active: false });
+        desativados++;
+      }
+    }
+
+    return [
+      '✅ *Confirmação concluída*',
+      '',
+      `🟢 Grupos ativos confirmados: ${confirmados}`,
+      `📥 Grupos novos salvos: ${adicionados}`,
+      `🔴 Grupos marcados como inativos: ${desativados}`,
+      '',
+      'Somente os grupos ativos serão usados para a divulgação.'
+    ].join('\n');
+  }
+
+  // 🗑️ /removergruposinativos
+  public static async removerGruposInativos(client: any): Promise<string> {
+    const participantes = await this.listarGruposParticipantes(client);
+    if (participantes.length === 0) {
+      return '❌ Não foi possível consultar os grupos ativos. Nenhum grupo foi removido.';
+    }
+
+    const ativos = new Set(participantes.map(grupo => grupo.numero));
+    let removidos = 0;
+
+    for (const grupo of [...getGroups()]) {
+      const numero = this.normalizarIdGrupo(grupo.number);
+      if (!ativos.has(numero) || grupo.active === false) {
+        if (deleteGroup(grupo.number)) removidos++;
+      }
+    }
+
+    return removidos > 0
+      ? `🗑️ *Remoção concluída*\n\n${removidos} grupo(s) inativo(s) foram removidos da lista de divulgação.`
+      : '✅ Nenhum grupo inativo foi encontrado. Sua lista já está atualizada.';
   }
 
   // 📋 /listargrupos
   public static listarGrupos(): string {
     const grupos = getGroups();
     if (grupos.length === 0) {
-      return '📋 *Grupos cadastrados*\n\nNenhum grupo encontrado.\n\nUse /cadastrargrupo para adicionar o primeiro destino.';
+      return '📋 *Grupos cadastrados*\n\nNenhum grupo encontrado.\n\nEnvie /buscagrupo no painel do cliente para encontrar os grupos.';
     }
 
     let resposta = `📋 *Lista de grupos (${grupos.length})*\n\n`;
@@ -315,89 +510,13 @@ export class AdminController {
   }
 
   // ==============================================
-  // 💬 COMANDOS DE MODELOS DE MENSAGEM
-  // ==============================================
-
-  // 📝 /criarmensagem NOME CONTEUDO
-  public static criarMensagem(nome: string, conteudo: string): string {
-    if (!nome.trim() || !conteudo.trim()) {
-      return '❌ Informe um nome e o conteúdo da mensagem. Exemplo: /criarmensagem oferta Minha mensagem.';
-    }
-
-    const jaExiste = findMessageTemplateByName(nome);
-    if (jaExiste) {
-      return `⚠️ *Modelo já existe*\n\n💬 Nome: ${nome}\n\nUse /editarmensagem para alterar o conteúdo.`;
-    }
-
-    const novoModelo: MessageTemplate = {
-      id: uuidv4(),
-      name: nome,
-      content: conteudo,
-      createdAt: new Date()
-    };
-
-    createMessageTemplate(novoModelo);
-    return [
-      '✅ *Modelo criado com sucesso!*',
-      '',
-      `💬 Nome: ${nome}`,
-      '📝 Conteúdo salvo e pronto para uso.',
-      '',
-      `Use /disparar ${nome} INTERVALO`
-    ].join('\n');
-  }
-
-  // ✏️ /editarmensagem NOME NOVOCONTEUDO
-  public static editarMensagem(nome: string, novoConteudo: string): string {
-    if (!nome.trim() || !novoConteudo.trim()) {
-      return '❌ Informe o nome do modelo e o novo conteúdo.';
-    }
-
-    const resultado = updateMessageTemplate(nome, { content: novoConteudo });
-    if (!resultado) {
-      return `❌ *Modelo não encontrado*\n\n💬 Nome informado: ${nome}\n\nℹ️ Confira o nome em /listarmensagens.`;
-    }
-    return `✅ *Modelo atualizado!* \n\n💬 Nome: ${nome}\n📝 O novo conteúdo já está salvo.`;
-  }
-
-  // 🗑️ /excluirmensagem NOME
-  public static excluirMensagem(nome: string): string {
-    const resultado = deleteMessageTemplate(nome);
-    if (!resultado) {
-      return `❌ *Modelo não encontrado*\n\n💬 Nome informado: ${nome}\n\nℹ️ Confira o nome em /listarmensagens.`;
-    }
-    return `🗑️ *Modelo excluído!*\n\n💬 Nome: ${nome}\n\nEle não poderá mais ser usado em novos disparos.`;
-  }
-
-  // 📋 /listarmensagens
-  public static listarMensagens(): string {
-    const modelos = getMessageTemplates();
-    if (modelos.length === 0) {
-      return '📋 *Modelos de mensagem*\n\nNenhum modelo encontrado.\n\nUse /criarmensagem para criar o primeiro modelo.';
-    }
-
-    let resposta = `📋 *Lista de modelos (${modelos.length})*\n\n`;
-    for (const m of modelos) {
-      resposta += [
-        `💬 *${m.name}*`,
-        `📝 Conteúdo: ${m.content}`,
-        '──────────────'
-      ].join('\n') + '\n';
-    }
-    return resposta;
-  }
-
-  // ==============================================
   // ⏰ COMANDOS DE DISPARO AUTOMÁTICO
   // ==============================================
 
-  // 🚀 /disparar NOME
-  public static async disparar(nomeModelo: string, intervalo: number): Promise<string> {
-    const usandoFila = nomeModelo === SchedulerService.CONTENT_QUEUE_MODEL_NAME;
-    if (!Number.isSafeInteger(intervalo) || intervalo <= 0 || intervalo > SchedulerService.MAX_INTERVAL_MINUTES) {
-      const exemplo = usandoFila ? '/disparar 30' : '/disparar oferta 30';
-      return `❌ *Intervalo inválido*\n\nInforme um número inteiro entre 1 e ${SchedulerService.MAX_INTERVAL_MINUTES} minutos.\nExemplo: ${exemplo}`;
-    }
+  // 🚀 /iniciardisparo
+  public static async iniciarDisparo(): Promise<string> {
+    const nomeModelo = SchedulerService.CONTENT_QUEUE_MODEL_NAME;
+    const intervalo = getSchedulerConfiguration().intervalMinutes;
 
     const tempoAguardando = SchedulerService.tempoAguardandoReinicio();
     if (tempoAguardando > 0) {
@@ -417,18 +536,17 @@ export class AdminController {
 
     const sucesso = await SchedulerService.iniciar(intervalo, nomeModelo);
     if (!sucesso) {
-      if (usandoFila && getContentQueue().length === 0) {
-        return '📭 A fila de conteúdo está vazia. Salve textos com /texto ou envie fotos com a legenda /foto antes de iniciar.';
+      if (getContentQueue().length === 0) {
+        return '📭 A fila de conteúdo está vazia. Salve textos com /texto ou envie /foto e, em seguida, mande a imagem antes de iniciar.';
       }
       return [
         '❌ *Disparo não iniciado*',
         '',
-        usandoFila ? `📋 Conteúdos na fila: ${getContentQueue().length}` : `💬 Modelo solicitado: ${nomeModelo}`,
+        `📋 Conteúdos na fila: ${getContentQueue().length}`,
         '',
         'Verifique se:',
-        ...(usandoFila ? [] : ['1️⃣ O modelo existe.']),
-        '2️⃣ Há grupos cadastrados.',
-        '3️⃣ O intervalo informado é válido.'
+        '1️⃣ Há grupos ativos cadastrados.',
+        '2️⃣ O intervalo configurado com /tempo é válido.'
       ].join('\n');
     }
 
@@ -436,15 +554,42 @@ export class AdminController {
     return [
       '🚀 *Disparo automático iniciado!*',
       '',
-      usandoFila ? `📋 Fila: ${getContentQueue().length} conteúdo(s), em rotação.` : `💬 Modelo: ${nomeModelo}`,
+      `📋 Fila: ${getContentQueue().length} conteúdo(s), em rotação.`,
       `⏱️ Intervalo: ${intervalo} minuto${intervalo === 1 ? '' : 's'}`,
       '',
       'Use /parardisparo para encerrar o envio.'
     ].join('\n');
   }
 
-  public static dispararFila(intervalo: number): Promise<string> {
-    return this.disparar(SchedulerService.CONTENT_QUEUE_MODEL_NAME, intervalo);
+  public static async testarDisparo(): Promise<string> {
+    const grupos = getGroups().filter(grupo => grupo.active);
+    if (grupos.length === 0) {
+      return '📭 Não há grupos ativos para testar. Use /buscagrupo e /confirmagrupos primeiro.';
+    }
+
+    const conteudo = getContentQueue()[0];
+    if (!conteudo) {
+      return '📭 A fila está vazia. Adicione um texto com /texto ou envie /foto e, em seguida, mande a imagem.';
+    }
+
+    const resultados = await MessageService.enviarParaGrupos(grupos, conteudo);
+    const enviados = resultados.filter(resultado => resultado.success).length;
+    const falharam = resultados.length - enviados;
+    const tipo = conteudo.type === 'image' ? 'Foto' : 'Texto';
+    const status = resultados.map(resultado =>
+      resultado.success
+        ? `✅ ${resultado.name}`
+        : `❌ ${resultado.name}: ${(resultado.error ?? 'Falha ao enviar.').slice(0, 180)}`
+    );
+
+    return [
+      `🧪 *Teste de envio concluído — ${tipo}*`,
+      '',
+      `✅ Enviados: ${enviados}`,
+      `❌ Falharam: ${falharam}`,
+      '',
+      ...status
+    ].join('\n');
   }
 
   // ⏹️ /parardisparo
@@ -454,26 +599,26 @@ export class AdminController {
     return '⏹️ *Disparo automático encerrado!*\n\n✅ O envio foi interrompido com sucesso.';
   }
 
-  // ⏱️ /intervalo MINUTOS
-  public static definirIntervalo(minutos: number): string {
+  // ⏱️ /tempo MINUTOS
+  public static definirTempo(minutos: number): string {
     if (!Number.isSafeInteger(minutos) || minutos <= 0 || minutos > SchedulerService.MAX_INTERVAL_MINUTES) {
-      return `❌ *Intervalo inválido*\n\nInforme um número inteiro entre 1 e ${SchedulerService.MAX_INTERVAL_MINUTES} minutos.\nExemplo: /intervalo 15`;
+      return `❌ *Intervalo inválido*\n\nInforme um número inteiro entre 1 e ${SchedulerService.MAX_INTERVAL_MINUTES} minutos.\nExemplo: /tempo 15`;
     }
 
     const atualizado = SchedulerService.alterarIntervalo(minutos);
     setSchedulerInterval(minutos);
     return atualizado
       ? `⏱️ *Intervalo atualizado*\n\nNovo intervalo: ${minutos} minuto${minutos === 1 ? '' : 's'}.\n\nO disparo atual será repetido com esse intervalo.`
-      : `⏱️ *Intervalo atualizado*\n\nNovo intervalo: ${minutos} minuto${minutos === 1 ? '' : 's'}.\n\nUse /disparar para iniciar o próximo envio automático.`;
+      : `⏱️ *Intervalo atualizado*\n\nNovo intervalo: ${minutos} minuto${minutos === 1 ? '' : 's'}.\n\nUse /iniciardisparo para iniciar o envio automático.`;
   }
 
-  // 🗑️ /tempoapagar MINUTOS
-  public static definirTempoApagar(minutos: number): string {
+  // 🗑️ /apagarmensagem MINUTOS
+  public static definirPrazoApagarMensagem(minutos: number): string {
     if (!Number.isInteger(minutos) || minutos <= 0) {
-      return '❌ *Tempo inválido*\n\nInforme um número inteiro maior que zero. Exemplo: /tempoapagar 60';
+      return '❌ *Tempo inválido*\n\nInforme um número inteiro maior que zero. Exemplo: /apagarmensagem 60';
     }
 
     setSchedulerDeleteTime(minutos);
-    return `🗑️ *Exclusão automática atualizada*\n\nTempo configurado: ${minutos} minuto${minutos === 1 ? '' : 's'}.\n\nAs próximas mensagens seguirão esse prazo.`;
+    return `🧹 *Prazo para limpar grupos atualizado*\n\nApós cada próximo envio do bot, a contagem começará. Depois de ${minutos} minuto${minutos === 1 ? '' : 's'}, todo o histórico local daquele grupo será apagado na conta pareada, inclusive mensagens recebidas. Isso não apaga mensagens nos celulares dos outros participantes.`;
   }
 }

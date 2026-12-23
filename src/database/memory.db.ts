@@ -81,7 +81,34 @@ function carregarUsuarios(): User[] {
       throw new Error(`Data inválida no cadastro do usuário ${usuario.number}.`);
     }
 
-    const permissoes = [...usuario.permissions];
+    let permissoes = usuario.permissions
+      .filter(permissao =>
+        permissao !== 'cadastrargrupo' &&
+        permissao !== 'excluirgrupo' &&
+        permissao !== 'editargrupo' &&
+        permissao !== 'offgrupo' &&
+        permissao !== 'intervalo' &&
+        permissao !== 'tempoapagar' &&
+        permissao !== 'listarmensagens' &&
+        permissao !== 'criarmensagem' &&
+        permissao !== 'editarmensagem' &&
+        permissao !== 'excluirmensagem'
+      );
+    if (usuario.permissions.includes('cadastrargrupo') && !permissoes.includes('buscagrupo')) {
+      permissoes = [...permissoes, 'buscagrupo'];
+    }
+    if (usuario.permissions.includes('intervalo') && !permissoes.includes('tempo')) {
+      permissoes = [...permissoes, 'tempo'];
+    }
+    if (usuario.permissions.includes('tempoapagar') && !permissoes.includes('apagarmensagem')) {
+      permissoes = [...permissoes, 'apagarmensagem'];
+    }
+    if (
+      usuario.permissions.length !== permissoes.length ||
+      usuario.permissions.some((permissao, indice) => permissao !== permissoes[indice])
+    ) {
+      atualizouPermissoes = true;
+    }
     if (usuario.role === 'CLIENT') {
       for (const permissao of DEFAULT_CLIENT_PERMISSIONS) {
         if (!permissoes.includes(permissao)) {
@@ -299,6 +326,21 @@ export function createContentQueueItem(item: ContentItem): void {
   const data = getTenantData();
   data.contentQueue.push(item);
   salvarTenantData(data);
+}
+
+export function updateContentQueueImageCaption(id: string, caption: string): boolean {
+  const data = getTenantData();
+  const item = data.contentQueue.find(content => content.id === id);
+  if (!item || item.type !== 'image') return false;
+  const previousCaption = item.content;
+  item.content = caption;
+  try {
+    salvarTenantData(data);
+  } catch (erro) {
+    item.content = previousCaption;
+    throw erro;
+  }
+  return true;
 }
 
 export function deleteContentQueueItem(id: string): ContentItem | undefined {

@@ -16,7 +16,6 @@ import { MessageService } from './MessageService';
 interface SchedulerState {
   timer: NodeJS.Timeout | null;
   iniciando: boolean;
-  verificationTimer: NodeJS.Timeout | null;
   modeloAtual: string | null;
   indiceFila: number;
   intervaloAtual: number | null;
@@ -32,7 +31,6 @@ function obterEstado(tenantId = currentTenantId()): SchedulerState {
     state = {
       timer: null,
       iniciando: false,
-      verificationTimer: null,
       modeloAtual: null,
       indiceFila: 0,
       intervaloAtual: null,
@@ -95,9 +93,6 @@ export class SchedulerService {
     setSchedulerModelName(nomeModelo);
     this.agendarProximaRodada(tenantId, state);
 
-    state.verificationTimer = setInterval(() => {
-      void runWithTenant(tenantId, () => MessageService.verificarEApagar());
-    }, 60 * 1000);
     return true;
   }
 
@@ -105,10 +100,8 @@ export class SchedulerService {
     const state = obterEstado();
     const estavaRodando = state.timer !== null;
     if (state.timer !== null) clearInterval(state.timer);
-    if (state.verificationTimer !== null) clearInterval(state.verificationTimer);
     state.timer = null;
     state.iniciando = false;
-    state.verificationTimer = null;
     state.modeloAtual = null;
     state.indiceFila = 0;
     state.intervaloAtual = null;

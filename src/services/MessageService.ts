@@ -9,30 +9,48 @@ import { getSchedulerDeleteTime, isUserActive } from '../database/memory.db';
 import type { Group } from '../models/Group';
 import type { ContentItem } from '../models/ContentItem';
 import { WatermarkService } from './WatermarkService';
-import { currentTenantId } from './TenantContext';
+import { currentTenantId, runWithTenant } from './TenantContext';
 import { ContentQueueService } from './ContentQueueService';
 
 // Variável global para guardar o cliente do WPPConnect
 const wppClients = new Map<string, any>();
 
-// 📋 Lista de mensagens enviadas com agendamento de exclusão
-interface MensagemEnviada {
-  idMensagem: string;
-  destinatario: string;
+// Chats cuja conversa local será limpa após o último envio do bot.
+interface ChatParaLimpar {
+  chatId: string;
   dataEnvio: Date;
   tempoParaApagar: number;
 }
 
-const mensagensPorTenant = new Map<string, MensagemEnviada[]>();
+export interface GroupDeliveryResult {
+  name: string;
+  number: string;
+  success: boolean;
+  error?: string;
+}
 
-function mensagensParaApagar(): MensagemEnviada[] {
+const chatsPorLimparPorTenant = new Map<string, ChatParaLimpar[]>();
+const verificadoresPorTenant = new Map<string, NodeJS.Timeout>();
+
+function chatsParaLimpar(): ChatParaLimpar[] {
   const tenantId = currentTenantId();
-  let mensagens = mensagensPorTenant.get(tenantId);
-  if (!mensagens) {
-    mensagens = [];
-    mensagensPorTenant.set(tenantId, mensagens);
+  let chats = chatsPorLimparPorTenant.get(tenantId);
+  if (!chats) {
+    chats = [];
+    chatsPorLimparPorTenant.set(tenantId, chats);
   }
-  return mensagens;
+  return chats;
+}
+
+function garantirVerificador(tenantId: string): void {
+  if (verificadoresPorTenant.has(tenantId)) return;
+
+  const timer = setInterval(() => {
+    void runWithTenant(tenantId, () => MessageService.verificarEApagar()).catch(erro => {
+      console.error(`❌ Erro ao verificar mensagens para apagar do tenant ${tenantId}:`, erro);
+    });
+  }, 60 * 1000);
+  verificadoresPorTenant.set(tenantId, timer);
 }
 
 export class MessageService {
@@ -43,57 +61,92 @@ export class MessageService {
   }
 
   // 📤 ENVIAR MENSAGEM PARA VÁRIOS GRUPOS
-  public static async enviarParaGrupos(grupos: Group[], conteudo: string | ContentItem): Promise<void> {
+  public static async enviarParaGrupos(
+    grupos: Group[],
+    conteudo: string | ContentItem
+  ): Promise<GroupDeliveryResult[]> {
 
     const wppClient = wppClients.get(currentTenantId());
     if (!wppClient) {
-      console.log('❌ Cliente WPPConnect não está conectado!');
-      return;
+      const error = 'Sessão WhatsApp não conectada.';
+      console.error(`❌ ${error} Tenant: ${currentTenantId()}`);
+      return grupos.map(grupo => ({
+        name: grupo.name,
+        number: grupo.number,
+        success: false,
+        error
+      }));
     }
 
     const texto = typeof conteudo === 'string' ? conteudo : conteudo.content;
     const conteudoComAssinatura = WatermarkService.aplicar(texto);
+    const resultados: GroupDeliveryResult[] = [];
 
-    for (const grupo of grupos) {
+    for (let indice = 0; indice < grupos.length; indice++) {
+      const grupo = grupos[indice];
+      if (!grupo) continue;
+      const chatId = /@g\.us$/i.test(grupo.number)
+        ? grupo.number
+        : `${grupo.number}@g.us`;
       // ⏱️ ATRASO DE 2 SEGUNDOS ENTRE CADA ENVIO (SEGURANÇA!)
       await new Promise(resolver => setTimeout(resolver, 2000));
 
       const tenantId = currentTenantId();
       if (tenantId !== 'admin' && !isUserActive(tenantId)) {
         console.warn(`Envio interrompido: a licença do cliente ${tenantId} não está ativa.`);
-        return;
+        resultados.push(...grupos.slice(indice).map(grupoPendente => ({
+          name: grupoPendente.name,
+          number: grupoPendente.number,
+          success: false,
+          error: 'Envio interrompido: licença do cliente inativa.'
+        })));
+        break;
       }
 
       try {
         console.log(`📤 ENVIANDO PARA: ${grupo.name} (${grupo.number})`);
         
         // 🚀 ENVIO REAL PELO WPPCONNECT!
-        const resultadoEnvio = typeof conteudo !== 'string' && conteudo.type === 'image'
-          ? await wppClient.sendImage(
-              grupo.number,
+        if (typeof conteudo !== 'string' && conteudo.type === 'image') {
+          await wppClient.sendImage(
+              chatId,
               ContentQueueService.caminhoDaMidia(conteudo.mediaFile),
               conteudo.mediaFile,
               conteudoComAssinatura
-            )
-          : await wppClient.sendText(grupo.number, conteudoComAssinatura);
+          );
+        } else {
+          await wppClient.sendText(chatId, conteudoComAssinatura);
+        }
         
-        // 📌 AGENDAR A EXCLUSÃO DA MENSAGEM
-        // Pegamos o ID da mensagem que acabou de ser enviada
-        const idMensagem = resultadoEnvio.id;
-        
-        mensagensParaApagar().push({
-          idMensagem: idMensagem,
-          destinatario: grupo.number,
+        // Reinicia o prazo no último envio para não limpar mensagens novas cedo demais.
+        const agendamentos = chatsParaLimpar();
+        const agendamentoExistente = agendamentos.findIndex(item => item.chatId === chatId);
+        if (agendamentoExistente >= 0) agendamentos.splice(agendamentoExistente, 1);
+        agendamentos.push({
+          chatId,
           dataEnvio: new Date(),
           tempoParaApagar: getSchedulerDeleteTime()
         });
+        garantirVerificador(tenantId);
+        resultados.push({
+          name: grupo.name,
+          number: grupo.number,
+          success: true
+        });
 
-        console.log(`🗓️ Mensagem agendada para ser apagada em ${getSchedulerDeleteTime()} minutos!`);
+        console.log(`🗓️ Histórico local de ${grupo.name} agendado para limpeza em ${getSchedulerDeleteTime()} minutos.`);
 
       } catch (erro) {
         console.error(`❌ ERRO AO ENVIAR PARA ${grupo.name}:`, erro);
+        resultados.push({
+          name: grupo.name,
+          number: grupo.number,
+          success: false,
+          error: erro instanceof Error ? erro.message : String(erro)
+        });
       }
     }
+    return resultados;
   }
 
   // ⏰ VERIFICAR E APAGAR AS MENSAGENS AGENDADAS
@@ -105,30 +158,33 @@ export class MessageService {
     }
 
     const agora = new Date();
-    const mensagens = mensagensParaApagar();
+    const chats = chatsParaLimpar();
 
-    for (let i = mensagens.length - 1; i >= 0; i--) {
-      
-      const msg = mensagens[i];
-      if (!msg) continue;
+    for (let i = chats.length - 1; i >= 0; i--) {
+      const chat = chats[i];
+      if (!chat) continue;
 
-      const tempoDecorrido = (agora.getTime() - msg.dataEnvio.getTime()) / (1000 * 60);
+      const tempoDecorrido = (agora.getTime() - chat.dataEnvio.getTime()) / (1000 * 60);
+      if (tempoDecorrido < chat.tempoParaApagar) continue;
 
-      // ✅ Se já passou o tempo definido, apaga!
-      if (tempoDecorrido >= msg.tempoParaApagar) {
-        
-        try {
-          console.log(`🗑️ APAGANDO MENSAGEM: ${msg.idMensagem}`);
-          
-          // 🚀 CHAMA A FUNÇÃO DE APAGAR DO WPPCONNECT
-          await wppClient.deleteMessage(msg.destinatario, msg.idMensagem);
-          
-          // Remove da lista
-          mensagens.splice(i, 1);
-
-        } catch (erro) {
-          console.error(`❌ ERRO AO APAGAR MENSAGEM:`, erro);
+      try {
+        console.log(`🧹 LIMPANDO HISTÓRICO LOCAL DO GRUPO: ${chat.chatId}`);
+        const limpou = await wppClient.clearChat(chat.chatId, false);
+        if (!limpou) {
+          throw new Error(`O WhatsApp não confirmou a limpeza do grupo ${chat.chatId}.`);
         }
+        chats.splice(i, 1);
+      } catch (erro) {
+        console.error(`❌ ERRO AO LIMPAR HISTÓRICO LOCAL DO GRUPO ${chat.chatId}:`, erro);
+      }
+    }
+
+    if (chats.length === 0) {
+      const tenantId = currentTenantId();
+      const timer = verificadoresPorTenant.get(tenantId);
+      if (timer) {
+        clearInterval(timer);
+        verificadoresPorTenant.delete(tenantId);
       }
     }
   }

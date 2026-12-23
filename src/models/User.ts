@@ -5,21 +5,18 @@
 
 export const DEFAULT_CLIENT_PERMISSIONS = [
   'listargrupos',
-  'listarmensagens',
   'entra',
-  'cadastrargrupo',
-  'editargrupo',
-  'excluirgrupo',
-  'criarmensagem',
-  'editarmensagem',
-  'excluirmensagem',
+  'buscagrupo',
+  'confirmagrupos',
+  'removergruposinativos',
   'texto',
   'foto',
   'conteudo',
   'excluirconteudo',
-  'tempoapagar',
+  'apagarmensagem',
   'disparar',
-  'intervalo',
+  'iniciardisparo',
+  'tempo',
   'parardisparo'
 ];
 

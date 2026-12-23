@@ -7,7 +7,7 @@ export interface MessageTemplate {
   // 🔑 ID único da mensagem
   id: string;
 
-  // 🏷️ Nome do modelo (para chamar com /disparar mensagem NOME)
+  // 🏷️ Nome do modelo
   name: string;
 
   // 📝 Conteúdo da mensagem

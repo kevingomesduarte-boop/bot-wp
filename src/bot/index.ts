@@ -16,6 +16,56 @@ import { runWithTenant } from '../services/TenantContext';
 
 let administradoresPermitidos = new Set<string>();
 
+const FOTO_COMMAND_REGEX = /^\/foto(?=\b|$)/i;
+const FOTO_COMMAND_PREFIX_REGEX = /^\/foto[\s,:;.*/-]*/i;
+
+function legendaDaImagem(message: any): string {
+  const caption = typeof message.caption === 'string'
+    ? message.caption
+    : typeof message._data?.caption === 'string'
+      ? message._data.caption
+      : typeof message.body === 'string'
+        ? message.body
+        : '';
+  const texto = caption.trim();
+  return FOTO_COMMAND_REGEX.test(texto)
+    ? texto.replace(FOTO_COMMAND_PREFIX_REGEX, '').trim()
+    : texto;
+}
+
+async function processarFoto(
+  client: any,
+  message: any,
+  tenantId: string,
+  legenda: string,
+  usarPedidoPendente = false
+): Promise<string> {
+  return runWithTenant(tenantId, async () => {
+    const ehAnexoDeImagem = ContentQueueService.isImageAttachment(message);
+    if (!ehAnexoDeImagem && !usarPedidoPendente) {
+      return ContentQueueService.solicitarFoto(legenda);
+    }
+
+    const temPedidoPendente = ContentQueueService.temFotoPendente();
+    if (!ehAnexoDeImagem && !temPedidoPendente) {
+      return ContentQueueService.solicitarFoto(legenda);
+    }
+
+    const resultado = temPedidoPendente
+      ? await ContentQueueService.adicionarFotoPendente(
+          client,
+          message,
+          legendaDaImagem(message) || legenda
+        )
+      : await ContentQueueService.adicionarFoto(
+          client,
+          message,
+          legenda || legendaDaImagem(message)
+        );
+    return resultado.message;
+  });
+}
+
 function somenteNumero(valor: string): string {
   return valor.replace(/@(?:c\.us|lid|g\.us)$/i, '').replace(/\D/g, '');
 }
@@ -170,11 +220,23 @@ function ehAdministrador(message: any, remetente: string, candidatos: string[]):
 // 🧠 FUNÇÃO PRINCIPAL QUE RECEBE TODAS AS MENSAGENS
 // ==============================================
 async function receberMensagem(client: any, message: any): Promise<void> {
-  const texto = typeof message.body === 'string' ? message.body : '';
+  const body = typeof message.body === 'string' ? message.body : '';
+  const caption = typeof message.caption === 'string'
+    ? message.caption
+    : typeof message._data?.caption === 'string'
+      ? message._data.caption
+      : '';
+  const texto = body.trim().startsWith('/')
+    ? body
+    : caption.trim().startsWith('/')
+      ? caption
+      : body || caption;
   if (texto.startsWith('/')) {
     console.log(`📥 Comando detectado pela sessão do administrador (fromMe=${message.fromMe === true || message.sender?.isMe === true}).`);
   }
 
+  const fotoPendente = ContentQueueService.isImageAttachment(message) &&
+    runWithTenant(BOT_CONFIG.adminNumber, () => ContentQueueService.temFotoPendente());
   if (
     message.broadcast === true ||
     String(message.from ?? '') === 'status@broadcast' ||
@@ -184,7 +246,7 @@ async function receberMensagem(client: any, message: any): Promise<void> {
     return;
   }
 
-  if (!texto.startsWith('/')) {
+  if (!texto.startsWith('/') && !fotoPendente) {
     return;
   }
 
@@ -205,12 +267,61 @@ async function receberMensagem(client: any, message: any): Promise<void> {
   // ==============================================
   if (ehAdministrador(message, remetente, remetenteInfo.candidatos)) {
 
+    if (fotoPendente) {
+      const mensagemNova = runWithTenant(
+        BOT_CONFIG.adminNumber,
+        () => ContentQueueService.claimPendingPhotoMessage(message)
+      );
+      if (!mensagemNova) return;
+
+      try {
+        const resposta = await processarFoto(
+          client,
+          message,
+          BOT_CONFIG.adminNumber,
+          '',
+          true
+        );
+        await client.sendText(remetenteCompleto, resposta);
+      } catch (erro) {
+        console.error('❌ Não foi possível salvar a imagem enviada pelo administrador:', erro);
+        await client.sendText(remetenteCompleto, '❌ Não consegui salvar a imagem. Se o pedido expirou, envie /foto novamente e tente outra vez.');
+      }
+      return;
+    }
+
+    if (FOTO_COMMAND_REGEX.test(texto)) {
+      const legenda = texto.replace(FOTO_COMMAND_PREFIX_REGEX, '').trim();
+      try {
+        const resposta = await processarFoto(client, message, BOT_CONFIG.adminNumber, legenda);
+        await client.sendText(remetenteCompleto, resposta);
+      } catch (erro) {
+        console.error('❌ Não foi possível processar o pedido de foto do administrador:', erro);
+        await client.sendText(remetenteCompleto, '❌ Não consegui processar o pedido de foto. Envie /foto novamente e tente outra vez.');
+      }
+      return;
+    }
+
+    if (/^\/legenda(?:\s|$)/i.test(texto)) {
+      const legenda = texto.replace(/^\/legenda(?:\s|$)/i, '').trim();
+      try {
+        const resposta = runWithTenant(BOT_CONFIG.adminNumber, () =>
+          ContentQueueService.adicionarLegendaUltimaFoto(legenda)
+        );
+        await client.sendText(remetenteCompleto, resposta);
+      } catch (erro) {
+        console.error('❌ Não foi possível atualizar a legenda da última foto do administrador:', erro);
+        await client.sendText(remetenteCompleto, '❌ Não consegui atualizar a legenda da foto. Tente novamente.');
+      }
+      return;
+    }
+
     if (message.body === '/menu' || message.body === '/ajuda') {
       const resposta = [
         '👑 *PAINEL DO ADMINISTRADOR*',
         '',
-        'Bem-vindo! Este painel permite cadastrar usuários',
-        'e grupos, criar mensagens e controlar os disparos.',
+        'Bem-vindo ao painel de administração!',
+        'Aqui você pode gerenciar usuários e controlar os disparos.',
         '',
         '━━━━━━━━━━━━━━━━━━━━',
         '',
@@ -224,7 +335,7 @@ async function receberMensagem(client: any, message: any): Promise<void> {
         '🔑 *Gerar outra key*',
         '`/gerarkey NUMERO`',
         '',
-        '🔄 *Renovar validade*',
+        '🔄 *Renovar a validade*',
         '`/renovarusuario NUMERO DIAS`',
         '',
         '📲 *Iniciar pareamento*',
@@ -233,11 +344,11 @@ async function receberMensagem(client: any, message: any): Promise<void> {
         'Após conectar, o cliente envia `/key CHAVE` no chat consigo mesmo.',
         '',
         '🔓 *Liberar permissão*',
-        '`/editarusuario NUMERO PERMISSAO`',
-        '└ Libera um comando para o usuário.',
+        '`/editarusuario NUMERO PERMISSÃO`',
+        '└ Libera uma permissão para o usuário.',
         'Ex.: `/editarusuario 5511999999999 listargrupos`',
-        'Para liberar /entra, use PERMISSAO `entra`.',
-        'Permissões de disparo: `disparar`, `intervalo`, `parardisparo`.',
+        'Para liberar o comando `/entra`, informe a permissão `entra`.',
+        'Permissões de disparo: `disparar`, `iniciardisparo`, `tempo`, `parardisparo`.',
         '',
         '🗑️ *Excluir usuário*',
         '`/excluirusuario NUMERO`',
@@ -251,18 +362,9 @@ async function receberMensagem(client: any, message: any): Promise<void> {
         '',
         '*👥 Grupos*',
         '',
-        '➕ *Cadastrar grupo*',
-        '`/cadastrargrupo NUMERO NOME`',
-        '└ Adiciona um destino para os disparos.',
-        'Ex.: `/cadastrargrupo 551199999999-9999 Promoções SP`',
-        '',
-        '✏️ *Renomear grupo*',
-        '`/editargrupo NUMERO NOVONOME`',
-        '└ Altera somente o nome de identificação.',
-        '',
-        '🗑️ *Excluir grupo*',
-        '`/excluirgrupo NUMERO`',
-        '└ Remove o grupo dos próximos disparos.',
+        '🔎 *Buscar grupos*',
+        '`/buscagrupo`',
+        '└ No painel do cliente, localiza e cadastra os grupos de que a conta participa.',
         '',
         '📋 *Listar grupos*',
         '`/listargrupos`',
@@ -270,47 +372,29 @@ async function receberMensagem(client: any, message: any): Promise<void> {
         '',
         '━━━━━━━━━━━━━━━━━━━━',
         '',
-        '*💬 Mensagens*',
-        '',
-        '➕ *Criar modelo*',
-        '`/criarmensagem NOME CONTEUDO`',
-        '└ Cria uma mensagem reutilizável.',
-        'Ex.: `/criarmensagem oferta Nova promoção disponível!`',
-        '',
-        '✏️ *Editar modelo*',
-        '`/editarmensagem NOME NOVOCONTEUDO`',
-        '└ Substitui todo o texto do modelo informado.',
-        '',
-        '🗑️ *Excluir modelo*',
-        '`/excluirmensagem NOME`',
-        '└ Remove o modelo permanentemente.',
-        '',
-        '📋 *Listar modelos*',
-        '`/listarmensagens`',
-        '└ Exibe os nomes e conteúdos cadastrados.',
-        '',
-        '━━━━━━━━━━━━━━━━━━━━',
-        '',
         '*🚀 Disparo automático*',
         '',
-        '▶️ *Iniciar disparo*',
-        '`/disparar NOME INTERVALO`',
-        '└ Envia o modelo para todos os grupos ativos.',
-        'Ex.: `/disparar oferta 30`',
+        '🧪 *Testar envio*',
+        '`/disparar`',
+        '└ Envia o primeiro item da fila uma vez para cada grupo ativo e mostra o resultado.',
+        '',
+        '▶️ *Iniciar disparo automático*',
+        '`/iniciardisparo`',
+        '└ Inicia a fila de conteúdo usando o intervalo definido em `/tempo`.',
         '',
         '⏹️ *Parar disparo*',
         '`/parardisparo`',
         '└ Interrompe o envio automático imediatamente.',
         '',
         '⏱️ *Alterar intervalo*',
-        '`/intervalo MINUTOS`',
-        '└ Define a espera entre ciclos de disparo.',
-        'Ex.: `/intervalo 15`',
+        '`/tempo MINUTOS`',
+        '└ Define o intervalo entre os disparos automáticos.',
+        'Ex.: `/tempo 15`',
         '',
-        '🗑️ *Alterar exclusão*',
-        '`/tempoapagar MINUTOS`',
-        '└ Define quanto tempo uma mensagem permanece',
-        'no grupo antes de ser apagada.',
+        '🧹 *Limpar o histórico dos grupos*',
+        '`/apagarmensagem MINUTOS`',
+        '└ Após o próximo envio, limpa todo o histórico local do grupo',
+        'na conta pareada, inclusive mensagens recebidas. Não afeta os outros participantes.',
         '',
         '━━━━━━━━━━━━━━━━━━━━',
         '*🔗 Assinatura do WhatsApp*',
@@ -333,8 +417,8 @@ async function receberMensagem(client: any, message: any): Promise<void> {
         '',
         '━━━━━━━━━━━━━━━━━━━━',
         'ℹ️ Use apenas números no campo MINUTOS.',
-        '🔎 Use /listargrupos e /listarmensagens',
-        'para confirmar os dados antes de disparar.'
+        '🔎 Use /listargrupos',
+        'para confirmar os grupos antes de disparar.'
       ].join('\n');
       await client.sendText(remetenteCompleto, resposta);
       return;
@@ -391,7 +475,7 @@ async function receberMensagem(client: any, message: any): Promise<void> {
       return;
     }
 
-    // ✏️ /editarusuario NUMERO PERMISSAO
+    // ✏️ /editarusuario NUMERO PERMISSÃO
     if (message.body.startsWith('/editarusuario ')) {
       const partes = message.body.replace('/editarusuario ', '').split(' ');
       const resposta = AdminController.editarUsuario(partes[0], partes[1]);
@@ -414,34 +498,6 @@ async function receberMensagem(client: any, message: any): Promise<void> {
       return;
     }
 
-    // 👥 /cadastrargrupo NUMERO NOME
-    if (message.body.startsWith('/cadastrargrupo ')) {
-      const partes = message.body.replace('/cadastrargrupo ', '').split(' ');
-      const numeroGrupo = partes[0];
-      const nomeGrupo = partes.slice(1).join(' ');
-      const resposta = AdminController.cadastrarGrupo(numeroGrupo, nomeGrupo);
-      await client.sendText(remetenteCompleto, resposta);
-      return;
-    }
-
-    // ✏️ /editargrupo NUMERO NOVONOME
-    if (message.body.startsWith('/editargrupo ')) {
-      const partes = message.body.replace('/editargrupo ', '').split(' ');
-      const numeroGrupo = partes[0];
-      const novoNome = partes.slice(1).join(' ');
-      const resposta = AdminController.editarGrupo(numeroGrupo, novoNome);
-      await client.sendText(remetenteCompleto, resposta);
-      return;
-    }
-
-    // 🗑️ /excluirgrupo NUMERO
-    if (message.body.startsWith('/excluirgrupo ')) {
-      const partes = message.body.replace('/excluirgrupo ', '').split(' ');
-      const resposta = AdminController.excluirGrupo(partes[0]);
-      await client.sendText(remetenteCompleto, resposta);
-      return;
-    }
-
     // 📋 /listargrupos
     if (message.body === '/listargrupos') {
       const resposta = AdminController.listarGrupos();
@@ -449,47 +505,20 @@ async function receberMensagem(client: any, message: any): Promise<void> {
       return;
     }
 
-    // 💬 /criarmensagem NOME CONTEUDO
-    if (message.body.startsWith('/criarmensagem ')) {
-      const partes = message.body.replace('/criarmensagem ', '').split(' ');
-      const nome = partes[0];
-      const conteudo = partes.slice(1).join(' ');
-      const resposta = AdminController.criarMensagem(nome, conteudo);
+    // 🧪 /disparar
+    if (/^\/disparar(?:\s|$)/i.test(message.body)) {
+      const resposta = message.body.trim().toLowerCase() === '/disparar'
+        ? await AdminController.testarDisparo()
+        : 'Uso: /disparar. Envia o primeiro item da fila uma vez para cada grupo ativo.';
       await client.sendText(remetenteCompleto, resposta);
       return;
     }
 
-    // ✏️ /editarmensagem NOME NOVOCONTEUDO
-    if (message.body.startsWith('/editarmensagem ')) {
-      const partes = message.body.replace('/editarmensagem ', '').split(' ');
-      const nome = partes[0];
-      const novoConteudo = partes.slice(1).join(' ');
-      const resposta = AdminController.editarMensagem(nome, novoConteudo);
-      await client.sendText(remetenteCompleto, resposta);
-      return;
-    }
-
-    // 🗑️ /excluirmensagem NOME
-    if (message.body.startsWith('/excluirmensagem ')) {
-      const partes = message.body.replace('/excluirmensagem ', '').split(' ');
-      const resposta = AdminController.excluirMensagem(partes[0]);
-      await client.sendText(remetenteCompleto, resposta);
-      return;
-    }
-
-    // 📋 /listarmensagens
-    if (message.body === '/listarmensagens') {
-      const resposta = AdminController.listarMensagens();
-      await client.sendText(remetenteCompleto, resposta);
-      return;
-    }
-
-    // 🚀 /disparar NOME INTERVALO
-    if (message.body.startsWith('/disparar ')) {
-      const partes = message.body.replace('/disparar ', '').split(' ');
-      const nomeModelo = partes[0];
-      const intervalo = parseInt(partes[1]);
-      const resposta = await AdminController.disparar(nomeModelo, intervalo);
+    // 🚀 /iniciardisparo
+    if (/^\/iniciardisparo(?:\s|$)/i.test(message.body)) {
+      const resposta = message.body.trim().toLowerCase() === '/iniciardisparo'
+        ? await AdminController.iniciarDisparo()
+        : 'Uso: /iniciardisparo. O comando inicia a fila de conteúdo.';
       await client.sendText(remetenteCompleto, resposta);
       return;
     }
@@ -501,20 +530,19 @@ async function receberMensagem(client: any, message: any): Promise<void> {
       return;
     }
 
-    // ⏱️ /intervalo MINUTOS
-    if (message.body.startsWith('/intervalo ')) {
-      const partes = message.body.replace('/intervalo ', '').split(' ');
-      const minutos = parseInt(partes[0]);
-      const resposta = AdminController.definirIntervalo(minutos);
+    // ⏱️ /tempo MINUTOS
+    if (/^\/tempo(?:\s|$)/i.test(message.body)) {
+      const partes = message.body.trim().split(/\s+/);
+      const resposta = AdminController.definirTempo(Number.parseInt(partes[1] ?? '', 10));
       await client.sendText(remetenteCompleto, resposta);
       return;
     }
 
-    // 🗑️ /tempoapagar MINUTOS
-    if (message.body.startsWith('/tempoapagar ')) {
-      const partes = message.body.replace('/tempoapagar ', '').split(' ');
-      const minutos = parseInt(partes[0]);
-      const resposta = AdminController.definirTempoApagar(minutos);
+    // 🧹 /apagarmensagem MINUTOS
+    if (/^\/apagarmensagem(?:\s|$)/i.test(message.body)) {
+      const partes = message.body.trim().split(/\s+/);
+      const minutos = Number.parseInt(partes[1] ?? '', 10);
+      const resposta = AdminController.definirPrazoApagarMensagem(minutos);
       await client.sendText(remetenteCompleto, resposta);
       return;
     }
@@ -598,24 +626,22 @@ async function processarComandoCliente(client: any, message: any, numeroCliente:
 
   const permissoesPorComando: Record<string, string> = {
     '/listargrupos': 'listargrupos',
-    '/listarmensagens': 'listarmensagens',
     '/texto': 'texto',
     '/foto': 'foto',
+    '/legenda': 'foto',
     '/conteudo': 'conteudo',
     '/excluirconteudo': 'excluirconteudo',
     '/entra': 'entra',
-    '/cadastrargrupo': 'cadastrargrupo',
-    '/editargrupo': 'editargrupo',
-    '/excluirgrupo': 'excluirgrupo',
-    '/criarmensagem': 'criarmensagem',
-    '/editarmensagem': 'editarmensagem',
-    '/excluirmensagem': 'excluirmensagem',
-    '/tempoapagar': 'tempoapagar',
+    '/buscagrupo': 'buscagrupo',
+    '/confirmagrupos': 'confirmagrupos',
+    '/removergruposinativos': 'removergruposinativos',
     '/disparar': 'disparar',
+    '/iniciardisparo': 'iniciardisparo',
     '/parardisparo': 'parardisparo',
-    '/intervalo': 'intervalo',
+    '/tempo': 'tempo',
+    '/apagarmensagem': 'apagarmensagem',
   };
-  const comando = texto.split(/\s+/, 1)[0]?.toLowerCase() ?? '';
+  const comando = (texto.split(/\s+/, 1)[0]?.toLowerCase() ?? '').replace(/[,:;.]+$/, '');
   const permissaoNecessaria = permissoesPorComando[comando];
   if (permissaoNecessaria && !user.permissions.includes(permissaoNecessaria)) {
     await client.sendText(
@@ -633,25 +659,37 @@ async function processarComandoCliente(client: any, message: any, numeroCliente:
     await client.sendText(destino, UserController.listarGrupos());
     return;
   }
-  if (texto === '/listarmensagens') {
-    await client.sendText(destino, UserController.listarMensagens());
-    return;
-  }
   if (/^\/texto(?:\s|$)/i.test(texto)) {
     const conteudo = texto.replace(/^\/texto(?:\s|$)/i, '').trim();
     await client.sendText(destino, ContentQueueService.adicionarTexto(conteudo));
     return;
   }
-  if (/^\/foto(?:\s|$)/i.test(texto)) {
-    const legenda = texto.replace(/^\/foto(?:\s|$)/i, '').trim();
+  if (FOTO_COMMAND_REGEX.test(texto)) {
+    const legenda = texto.replace(FOTO_COMMAND_PREFIX_REGEX, '').trim();
     try {
       await client.sendText(
         destino,
-        await ContentQueueService.adicionarFoto(client, message, legenda)
+        await processarFoto(
+          client,
+          message,
+          numeroCliente,
+          legenda,
+          message._uploadFotoPendente === true
+        )
       );
     } catch (erro) {
-      console.error('❌ Não foi possível salvar a foto enviada pelo cliente:', erro);
-      await client.sendText(destino, '❌ Não consegui salvar essa foto. Tente enviá-la novamente como JPG, PNG ou WEBP.');
+      console.error('❌ Não foi possível processar o pedido de foto do cliente:', erro);
+      await client.sendText(destino, '❌ Não consegui processar o pedido de foto. Envie /foto novamente e tente outra vez.');
+    }
+    return;
+  }
+  if (/^\/legenda(?:\s|$)/i.test(texto)) {
+    const legenda = texto.replace(/^\/legenda(?:\s|$)/i, '').trim();
+    try {
+      await client.sendText(destino, ContentQueueService.adicionarLegendaUltimaFoto(legenda));
+    } catch (erro) {
+      console.error('❌ Não foi possível atualizar a legenda da última foto do cliente:', erro);
+      await client.sendText(destino, '❌ Não consegui atualizar a legenda da foto. Tente novamente.');
     }
     return;
   }
@@ -668,79 +706,44 @@ async function processarComandoCliente(client: any, message: any, numeroCliente:
     await client.sendText(destino, UserController.entrarEmGrupos(texto));
     return;
   }
-  if (/^\/cadastrargrupo(?:\s|$)/i.test(texto)) {
-    const partes = texto.split(/\s+/);
-    await client.sendText(
-      destino,
-      AdminController.cadastrarGrupo(partes[1] ?? '', partes.slice(2).join(' '))
-    );
+  if (texto.toLowerCase() === '/buscagrupo') {
+    await client.sendText(destino, await AdminController.buscarGrupos(client));
     return;
   }
-  if (/^\/editargrupo(?:\s|$)/i.test(texto)) {
-    const partes = texto.split(/\s+/);
-    await client.sendText(
-      destino,
-      AdminController.editarGrupo(partes[1] ?? '', partes.slice(2).join(' '))
-    );
+  if (texto.toLowerCase() === '/confirmagrupos') {
+    await client.sendText(destino, await AdminController.confirmarGrupos(client));
     return;
   }
-  if (/^\/excluirgrupo(?:\s|$)/i.test(texto)) {
-    const numero = texto.split(/\s+/)[1] ?? '';
-    await client.sendText(destino, AdminController.excluirGrupo(numero));
+  if (texto.toLowerCase() === '/removergruposinativos') {
+    await client.sendText(destino, await AdminController.removerGruposInativos(client));
     return;
   }
-  if (/^\/criarmensagem(?:\s|$)/i.test(texto)) {
-    const partes = texto.split(/\s+/);
-    await client.sendText(
-      destino,
-      AdminController.criarMensagem(partes[1] ?? '', partes.slice(2).join(' '))
-    );
-    return;
-  }
-  if (/^\/editarmensagem(?:\s|$)/i.test(texto)) {
-    const partes = texto.split(/\s+/);
-    await client.sendText(
-      destino,
-      AdminController.editarMensagem(partes[1] ?? '', partes.slice(2).join(' '))
-    );
-    return;
-  }
-  if (/^\/excluirmensagem(?:\s|$)/i.test(texto)) {
-    const nome = texto.split(/\s+/)[1] ?? '';
-    await client.sendText(destino, AdminController.excluirMensagem(nome));
-    return;
-  }
-  if (/^\/tempoapagar(?:\s|$)/i.test(texto)) {
+  if (/^\/apagarmensagem(?:\s|$)/i.test(texto)) {
     const minutos = Number.parseInt(texto.split(/\s+/)[1] ?? '', 10);
-    await client.sendText(destino, AdminController.definirTempoApagar(minutos));
+    await client.sendText(destino, AdminController.definirPrazoApagarMensagem(minutos));
     return;
   }
   if (/^\/disparar(?:\s|$)/i.test(texto)) {
-    const partes = texto.split(/\s+/);
-    if (partes.length === 2) {
-      await client.sendText(
-        destino,
-        await AdminController.dispararFila(Number.parseInt(partes[1] ?? '', 10))
-      );
-      return;
-    }
-    if (partes.length < 3) {
-      await client.sendText(destino, 'Uso da fila: /disparar INTERVALO. Para um modelo nomeado: /disparar NOME INTERVALO.');
-      return;
-    }
-    await client.sendText(
-      destino,
-      await AdminController.disparar(partes[1] ?? '', Number.parseInt(partes[2] ?? '', 10))
-    );
+    const resposta = texto.trim().toLowerCase() === '/disparar'
+      ? await AdminController.testarDisparo()
+      : 'Uso: /disparar. Envia o primeiro item da fila uma vez para cada grupo ativo.';
+    await client.sendText(destino, resposta);
+    return;
+  }
+  if (/^\/iniciardisparo(?:\s|$)/i.test(texto)) {
+    const resposta = texto.trim().toLowerCase() === '/iniciardisparo'
+      ? await AdminController.iniciarDisparo()
+      : 'Uso: /iniciardisparo. O comando inicia a fila de conteúdo.';
+    await client.sendText(destino, resposta);
     return;
   }
   if (texto === '/parardisparo') {
     await client.sendText(destino, AdminController.pararDisparo());
     return;
   }
-  if (/^\/intervalo(?:\s|$)/i.test(texto)) {
+  if (/^\/tempo(?:\s|$)/i.test(texto)) {
     const minutos = Number.parseInt(texto.split(/\s+/)[1] ?? '', 10);
-    await client.sendText(destino, AdminController.definirIntervalo(minutos));
+    await client.sendText(destino, AdminController.definirTempo(minutos));
     return;
   }
 
@@ -749,19 +752,29 @@ async function processarComandoCliente(client: any, message: any, numeroCliente:
 
 async function receberMensagemCliente(client: any, message: any, numeroCliente: string): Promise<void> {
   const body = typeof message.body === 'string' ? message.body : '';
-  const caption = typeof message.caption === 'string' ? message.caption : '';
-  const texto = body.startsWith('/') ? body : caption.startsWith('/') ? caption : body || caption;
+  const caption = typeof message.caption === 'string'
+    ? message.caption
+    : typeof message._data?.caption === 'string'
+      ? message._data.caption
+      : '';
+  const texto = body.trim().startsWith('/')
+    ? body
+    : caption.trim().startsWith('/')
+      ? caption
+      : body || caption;
   if (texto.startsWith('/')) {
     console.log(`📥 Comando detectado pela sessão do cliente (fromMe=${message.fromMe === true || message.sender?.isMe === true}).`);
   }
 
+  const fotoPendente = ContentQueueService.isImageAttachment(message) &&
+    ContentQueueService.temFotoPendente();
   if (
     message.broadcast === true ||
     String(message.from ?? '') === 'status@broadcast' ||
     message.isGroupMsg === true ||
     String(message.from ?? '').endsWith('@g.us')
   ) return;
-  if (!texto.startsWith('/')) return;
+  if (!texto.startsWith('/') && !fotoPendente) return;
 
   if (message.fromMe !== true && message.sender?.isMe !== true) {
     console.warn('⚠️ Comando do cliente ignorado: o WhatsApp não marcou a mensagem como enviada pela própria conta.');
@@ -779,8 +792,21 @@ async function receberMensagemCliente(client: any, message: any, numeroCliente: 
     return;
   }
 
+  if (fotoPendente && !ContentQueueService.claimPendingPhotoMessage(message)) {
+    return;
+  }
+
   console.log(`✅ Comando do cliente validado: ${texto.trim().split(/\s+/, 1)[0]}`);
-  const mensagemComando = texto === body ? message : { ...message, body: texto };
+  const mensagemComando = fotoPendente
+    ? {
+        ...message,
+        body: '/foto',
+        caption: caption || body,
+        _uploadFotoPendente: true
+      }
+    : texto === body
+      ? message
+      : { ...message, body: texto };
   await runWithTenant(numeroCliente, () =>
     processarComandoCliente(client, mensagemComando, numeroCliente)
   );

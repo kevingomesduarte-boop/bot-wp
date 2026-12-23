@@ -4,6 +4,7 @@
 // ==============================================
 
 import { findUserByNumber } from '../database/memory.db';
+import { BOT_CONFIG } from '../config/bot.config';
 import { AdminController } from './AdminController';
 
 export class UserController {
@@ -15,12 +16,12 @@ export class UserController {
       return [
         '⚠️ *Link do grupo não informado*',
         '',
-        'Envie o link de convite depois do comando.',
+        'Envie o link de convite após o comando.',
         '',
         '*Exemplo:*',
         '`/entra https://chat.whatsapp.com/SEU-CODIGO`',
         '',
-        'Para vários grupos, separe os links por espaço ou linha.'
+        'Para vários grupos, separe os links com espaços ou em linhas diferentes.'
       ].join('\n');
     }
 
@@ -31,7 +32,7 @@ export class UserController {
 
     if (links.length === 0) {
       return [
-        '❌ *Nenhum link de convite válido encontrado*',
+        '❌ *Nenhum link de convite válido foi encontrado*',
         '',
         'Os links devem usar o domínio chat.whatsapp.com.',
         '',
@@ -44,7 +45,7 @@ export class UserController {
       '📲 *Entre nos grupos pelo seu WhatsApp*',
       '',
       'Toque em um link e confirme a entrada no WhatsApp.',
-      'Se o grupo exigir aprovação, aguarde os administradores.',
+      'Se o grupo exigir aprovação, aguarde a aprovação dos administradores.',
       '',
       ...links.map((link, indice) => `🔗 *Grupo ${indice + 1}:* ${link}`)
     ].join('\n');
@@ -57,13 +58,17 @@ export class UserController {
       return [
         '🔒 *Acesso não autorizado*',
         '',
-        'Você ainda não está cadastrado neste sistema.',
+        'Este número ainda não está cadastrado neste sistema.',
         '',
         '📞 Entre em contato com o administrador',
-        'e solicite a liberação do seu número.'
+        'e solicite a liberação deste número.'
       ].join('\n');
     }
 
+    const numeroAdminCompleto = BOT_CONFIG.adminNumber.replace(/\D/g, '');
+    const numeroAdminContato = numeroAdminCompleto.startsWith('55')
+      ? numeroAdminCompleto.slice(2)
+      : numeroAdminCompleto;
     const tem = (permissao: string): boolean => cliente.permissions.includes(permissao);
 
     const secaoComandos = (titulo: string, comandos: string[]): string => {
@@ -72,21 +77,18 @@ export class UserController {
 
       const detalhes: Record<string, string> = {
         listargrupos: '📋 `/listargrupos` — confira os grupos cadastrados.',
-        listarmensagens: '📋 `/listarmensagens` — confira seus modelos com nome.',
-        cadastrargrupo: '➕ `/cadastrargrupo NUMERO NOME` — adiciona um grupo à lista.',
-        editargrupo: '✏️ `/editargrupo NUMERO NOME` — muda o nome de um grupo.',
-        excluirgrupo: '🗑️ `/excluirgrupo NUMERO` — tira um grupo da lista.',
-        criarmensagem: '🧩 `/criarmensagem NOME TEXTO` — salva um modelo com nome.',
-        editarmensagem: '✏️ `/editarmensagem NOME TEXTO` — altera um modelo com nome.',
-        excluirmensagem: '🗑️ `/excluirmensagem NOME` — apaga um modelo com nome.',
+        buscagrupo: '🔎 `/buscagrupo` — encontra e cadastra todos os grupos em que sua conta participa.',
+        confirmagrupos: '✅ `/confirmagrupos` — confirma os grupos ativos e os habilita para divulgação.',
+        removergruposinativos: '🗑️ `/removergruposinativos` — remove grupos inativos ou dos quais você saiu.',
         texto: '✍️ `/texto SUA MENSAGEM` — salva um texto na fila.',
-        foto: '📷 Envie uma foto com a legenda `/foto SUA LEGENDA`. A legenda vai junto abaixo da foto.',
+        foto: '📷 Envie `/foto` e depois mande a imagem. Após salvá-la, envie `/legenda TEXTO` para adicionar ou atualizar a legenda da última foto. O bot converte formatos comuns para JPG.',
         conteudo: '📋 `/conteudo` — mostra os textos e fotos da fila.',
         excluirconteudo: '🗑️ `/excluirconteudo NÚMERO` — apaga um item da fila.',
-        tempoapagar: '🧹 `/tempoapagar MINUTOS` — escolhe quando apagar as mensagens enviadas.',
+        apagarmensagem: '🧹 `/apagarmensagem MINUTOS` — após cada novo envio, limpa todo o histórico local do grupo na conta pareada, inclusive as mensagens recebidas. Não apaga o histórico dos outros participantes.',
         entra: '🔗 `/entra LINK` — mostra o convite para você abrir e entrar no grupo.',
-        disparar: '🚀 `/disparar 30` — inicia a fila: envia um item agora e passa ao próximo a cada 30 minutos. Use `/disparar NOME 30` para repetir um modelo com nome.',
-        intervalo: '⏱️ `/intervalo MINUTOS` — muda o intervalo enquanto a divulgação está ativa.',
+        disparar: '🧪 `/disparar` — envia o primeiro item da fila uma vez para cada grupo ativo e informa o resultado de cada envio. É um envio real.',
+        iniciardisparo: '🚀 `/iniciardisparo` — inicia a divulgação automática da fila usando o intervalo definido em `/tempo`.',
+        tempo: '⏱️ `/tempo MINUTOS` — define o intervalo entre os disparos automáticos.',
         parardisparo: '⏹️ `/parardisparo` — interrompe a divulgação.',
       };
 
@@ -99,8 +101,8 @@ export class UserController {
 
     const passos: string[] = [];
     if (tem('texto') || tem('foto')) passos.push('1️⃣ Salve textos e fotos que deseja divulgar.');
-    if (tem('listargrupos') || tem('cadastrargrupo')) passos.push('2️⃣ Confira ou adicione os grupos que vão receber.');
-    if (tem('disparar')) passos.push('3️⃣ Inicie o envio com `/disparar 30`.');
+    if (tem('listargrupos') || tem('buscagrupo')) passos.push('2️⃣ Confira ou localize os grupos que receberão as divulgações.');
+    if (tem('iniciardisparo')) passos.push('3️⃣ Inicie o envio com `/iniciardisparo`.');
     if (tem('parardisparo')) passos.push('4️⃣ Para parar, envie `/parardisparo`.');
 
     const secoes = [
@@ -108,13 +110,10 @@ export class UserController {
         'texto', 'foto', 'conteudo', 'excluirconteudo'
       ]),
       secaoComandos('*👥 2. Grupos que vão receber*', [
-        'listargrupos', 'cadastrargrupo', 'editargrupo', 'excluirgrupo', 'entra'
+        'listargrupos', 'buscagrupo', 'confirmagrupos', 'removergruposinativos', 'entra'
       ]),
       secaoComandos('*🚀 3. Iniciar e controlar o envio*', [
-        'disparar', 'intervalo', 'parardisparo', 'tempoapagar'
-      ]),
-      secaoComandos('*🧩 Modelos com nome (opcional)*', [
-        'criarmensagem', 'listarmensagens', 'editarmensagem', 'excluirmensagem'
+        'disparar', 'iniciardisparo', 'tempo', 'parardisparo', 'apagarmensagem'
       ]),
     ].filter(Boolean);
 
@@ -127,16 +126,16 @@ export class UserController {
       '━━━━━━━━━━━━━━━━━━━━',
       ...(secoes.length > 0 ? secoes : [
         '',
-        '*⏳ Painel em configuração*',
+        '*⏳ Painel ainda não configurado*',
         'Ainda não há comandos liberados para sua conta.',
         'Peça ao administrador para liberar o acesso.'
       ]),
       '',
       '━━━━━━━━━━━━━━━━━━━━',
       '',
-      '💡 `/disparar 30` usa a fila de textos e fotos. O número define os minutos entre os envios.',
+      '💡 `/disparar` faz um teste real do primeiro item da fila em cada grupo ativo. Para iniciar a automação, use `/iniciardisparo`; defina o intervalo com `/tempo MINUTOS`.',
       'ℹ️ Envie `/menu` ou `/ajuda` para abrir este painel novamente.',
-      '📞 Se algum comando não estiver disponível, fale com o administrador.',
+      `📞 Se precisar de ajuda, fale com o administrador: ${numeroAdminContato}.`,
     ].join('\n');
   }
 
@@ -145,8 +144,4 @@ export class UserController {
     return AdminController.listarGrupos();
   }
 
-  // 💬 /listarmensagens
-  public static listarMensagens(): string {
-    return AdminController.listarMensagens();
-  }
 }

@@ -10,6 +10,7 @@
     "start": "bun dist/index.js"
   },
   "devDependencies": {
+    "@types/bmp-js": "0.1.2",
     "@types/bun": "latest",
     "@types/uuid": "^10.0.0"
   },
@@ -18,6 +19,8 @@
   },
   "dependencies": {
     "@wppconnect-team/wppconnect": "^2.4.8",
+    "bmp-js": "0.1.0",
+    "sharp": "0.35.5",
     "uuid": "^14.0.3"
   },
   "patchedDependencies": {
