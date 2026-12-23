@@ -129,7 +129,7 @@ o bot receba comandos.
 O administrador envia seus comandos no chat consigo mesmo. Use `/menu` ou
 `/ajuda` para consultar o painel.
 
-### Cadastrar e conectar um cliente
+### Cadastrar e conectar um clientes
 
 1. No chat do administrador consigo mesmo, cadastre o número do cliente
    (incluindo o código do país) e a validade em dias:
