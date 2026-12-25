@@ -306,8 +306,9 @@ O repositório inclui `discloud.config` com os comandos de build e inicializaç�
 do projeto.
 
 1. Configure `adminNumber` e `whatsappLink` em `src/config/bot.config.ts`.
-2. O build gera `dist/index.js`; `MAIN` e `START` no `discloud.config` apontam
-   para esse bundle. A implantação deve executar o build antes de iniciar o bot.
+2. `MAIN` aponta para `src/bot/index.ts`, que é validado no pacote. O comando
+   `BUILD` gera `dist/index.js` e `START` inicia esse bundle; a implantação deve
+   executar o build antes de iniciar o bot.
 3. Mantenha `data/` e `tokens/` em armazenamento persistente, com acesso
    restrito. Não compartilhe o mesmo diretório `tokens/` entre processos ou
    réplicas diferentes do bot: cada perfil Chromium só pode ser aberto por um
@@ -322,9 +323,9 @@ do projeto.
 6. Faça e teste backups de `data/` e `tokens/` antes de atualizações. Arquivos
    `backup-*.zip` locais são excluídos do Git e do pacote de deploy.
 
-O arquivo `.discloudignore` exclui dependências locais, arquivos de build,
-configurações locais e arquivos `backup-*.zip`. Ele não exclui `data/` nem
-`tokens/`; revise o conteúdo do pacote e a política de armazenamento da
+O arquivo `.discloudignore` exclui dependências locais, arquivos de build e
+configurações locais. Ele usa nomes exatos (sem curingas) e não exclui `data/`
+nem `tokens/`; revise o conteúdo do pacote e a política de armazenamento da
 hospedagem antes de publicar dados operacionais.
 
 ## Limitações conhecidas

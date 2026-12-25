@@ -3,8 +3,5 @@ node_modules
 .github
 .vscode
 dist
-*.log
-backup-*.zip
 coverage
 .env
-.env.*
