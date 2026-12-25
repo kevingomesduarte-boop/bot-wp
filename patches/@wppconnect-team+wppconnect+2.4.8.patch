@@ -1,8 +1,33 @@
 diff --git a/node_modules/@wppconnect-team/wppconnect/dist/api/layers/host.layer.js b/node_modules/@wppconnect-team/wppconnect/dist/api/layers/host.layer.js
-index 5d0457d52ad447f94efb9fe3515b100892bfa016..819cb44929a45fbcf87238aebd6cd78a930e18ed 100644
+index 5d0457d..9274351 100644
 --- a/node_modules/@wppconnect-team/wppconnect/dist/api/layers/host.layer.js
 +++ b/node_modules/@wppconnect-team/wppconnect/dist/api/layers/host.layer.js
-@@ -298,6 +298,20 @@ class HostLayer {
+@@ -214,7 +214,23 @@ class HostLayer {
+                 WPP.on('conn.link_code_expired', window.onLinkCodeExpired);
+                 WPP.on('conn.link_code_error', (error) => window.onLinkCodeError(error.message));
+             }).catch(() => null);
+-            await this.loginByCode(this.options.phoneNumber).catch((error) => this.log('error', error));
++            await this.loginByCode(this.options.phoneNumber).catch(async (error) => {
++                this.log('error', error);
++                this.log('warn', 'Pairing code failed; trying QR code fallback.');
++                await (0, helpers_1.evaluateAndReturn)(this.page, () => {
++                    WPP.on('conn.qrcode_change', window.checkQrCode);
++                    WPP.on('conn.qrcode_idle', window.refreshQrCode);
++                }).catch((qrError) => this.log('error', `Failed to register QR fallback listeners: ${qrError}`));
++                await this.checkQrCode().catch((qrError) => this.log('error', qrError));
++                const idle = await (0, helpers_1.evaluateAndReturn)(this.page, () => WPP.conn.isIdle())
++                    .catch((qrError) => {
++                    this.log('warn', `Could not check QR fallback state: ${qrError}`);
++                    return false;
++                });
++                if (idle) {
++                    await this.refreshQrCode().catch((qrError) => this.log('error', qrError));
++                }
++            });
+         }
+         else {
+             await (0, helpers_1.evaluateAndReturn)(this.page, () => {
+@@ -298,6 +314,20 @@ class HostLayer {
          this.qrLoopCancelled = true;
      }
      async loginByCode(phone) {

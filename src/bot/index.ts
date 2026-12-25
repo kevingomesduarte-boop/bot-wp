@@ -817,7 +817,7 @@ async function receberMensagemCliente(client: any, message: any, numeroCliente: 
 // ==============================================
 async function iniciarBot(): Promise<void> {
   await WatermarkService.carregar();
-  console.log('🔐 Aguardando autenticação pelo código de pareamento...');
+  console.log('🔐 Aguardando código de pareamento; QR Code será usado como alternativa se necessário...');
 
   const client = await create({
     phoneNumber: BOT_CONFIG.adminNumber,

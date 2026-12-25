@@ -121,11 +121,11 @@ Inicie o modo de desenvolvimento:
 npm run dev
 ```
 
-Na primeira execução, acompanhe o terminal: o WPPConnect exibirá o código
-oficial de pareamento. No WhatsApp da conta configurada como administradora,
-abra **Aparelhos conectados → Conectar aparelho → Conectar com número de
-telefone** e informe esse código. O processo precisa continuar ativo para que
-o bot receba comandos.
+Na primeira execução, acompanhe o terminal: o WPPConnect tenta exibir o código
+oficial de pareamento. Se a geração falhar, ele tenta mostrar um QR Code como
+alternativa. No WhatsApp da conta configurada como administradora, use
+**Aparelhos conectados → Conectar aparelho** e escolha o método correspondente.
+O processo precisa continuar ativo para que o bot receba comandos.
 
 O administrador envia seus comandos no chat consigo mesmo. Use `/menu` ou
 `/ajuda` para consultar o painel.
