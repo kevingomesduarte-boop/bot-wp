@@ -36,3 +36,6 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # Runtime data and browser/WhatsApp sessions
 data/
 tokens/
+
+# Local backup archives
+backup-*.zip

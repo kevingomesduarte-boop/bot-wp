@@ -858,4 +858,5 @@ async function iniciarBot(): Promise<void> {
 
 iniciarBot().catch((erro) => {
   console.error('❌ ERRO AO INICIAR O BOT:', erro);
+  process.exitCode = 1;
 });

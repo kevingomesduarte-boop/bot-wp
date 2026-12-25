@@ -306,20 +306,26 @@ O repositório inclui `discloud.config` com os comandos de build e inicializaç�
 do projeto.
 
 1. Configure `adminNumber` e `whatsappLink` em `src/config/bot.config.ts`.
-2. Envie o código do projeto à Discloud e mantenha `data/` e `tokens/` em
-   armazenamento persistente, com acesso restrito.
-3. Confirme que o ambiente consegue instalar o Chromium/dependências exigidos
-   pelo WPPConnect e que há memória suficiente para as sessões simultâneas.
-4. Inicie o serviço e acompanhe os logs para concluir o pareamento da conta
-   administradora.
-5. Confirme que a hospedagem reinicia o processo automaticamente antes de
-   usar `/reiniciar`.
-6. Faça e teste backups de `data/` e `tokens/` antes de atualizações.
+2. O build gera `dist/index.js`; `MAIN` e `START` no `discloud.config` apontam
+   para esse bundle. A implantação deve executar o build antes de iniciar o bot.
+3. Mantenha `data/` e `tokens/` em armazenamento persistente, com acesso
+   restrito. Não compartilhe o mesmo diretório `tokens/` entre processos ou
+   réplicas diferentes do bot: cada perfil Chromium só pode ser aberto por um
+   processo de cada vez.
+4. Dimensione a memória para o número de sessões WhatsApp simultâneas. Cada
+   sessão usa Chromium; o valor de 512 MB pode ser insuficiente quando há mais
+   de uma sessão ativa. A memória disponível depende do plano da hospedagem.
+5. Inicie o serviço e acompanhe os logs para concluir o pareamento da conta
+   administradora. Se o navegador reportar que o perfil está em uso, primeiro
+   confirme que não há outro processo usando o mesmo armazenamento. Não remova
+   arquivos de bloqueio enquanto o bot ou outra réplica estiver ativa.
+6. Faça e teste backups de `data/` e `tokens/` antes de atualizações. Arquivos
+   `backup-*.zip` locais são excluídos do Git e do pacote de deploy.
 
-O arquivo `.discloudignore` exclui dependências locais, arquivos de build e
-configurações locais, mas não exclui `data/` nem `tokens/`; revise o conteúdo
-do pacote e a política de armazenamento da hospedagem antes de publicar os
-dados operacionais.
+O arquivo `.discloudignore` exclui dependências locais, arquivos de build,
+configurações locais e arquivos `backup-*.zip`. Ele não exclui `data/` nem
+`tokens/`; revise o conteúdo do pacote e a política de armazenamento da
+hospedagem antes de publicar dados operacionais.
 
 ## Limitações conhecidas
 
