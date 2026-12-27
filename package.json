@@ -26,6 +26,9 @@
     "sharp": "0.35.5",
     "uuid": "^14.0.3"
   },
+  "overrides": {
+    "@wppconnect/wa-js": "git+https://github.com/wppconnect-team/wa-js.git#e870296ad9d3184e2070aed8b30d66ed5f53fca2"
+  },
   "engines": {
     "node": ">=24"
   }
