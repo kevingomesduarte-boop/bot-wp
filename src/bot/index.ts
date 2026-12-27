@@ -846,6 +846,7 @@ async function iniciarBot(): Promise<void> {
     session: adminSession,
     headless: true,
     useInsecureChromiumArgs: true,
+    puppeteerOptions: {},
     logQR: true,
     autoClose: 0,
     waitForLogin: true,

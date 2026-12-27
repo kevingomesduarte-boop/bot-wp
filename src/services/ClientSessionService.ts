@@ -22,6 +22,7 @@ function opcoesPuppeteer() {
   return {
     headless: true,
     useInsecureChromiumArgs: true,
+    puppeteerOptions: {},
     autoClose: 0,
     waitForLogin: true
   };
