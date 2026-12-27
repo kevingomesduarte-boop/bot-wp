@@ -13,7 +13,7 @@ import { ContentQueueService } from '../services/ContentQueueService';
 import { activateUser, findUserByNumber, isUserActive } from '../database/memory.db';
 import { createHash } from 'node:crypto';
 import { runWithTenant } from '../services/TenantContext';
-import { limparLocksDoPerfil } from '../services/BrowserProfileService';
+import { caminhoPerfilNavegador, limparLocksDoPerfil } from '../services/BrowserProfileService';
 
 let administradoresPermitidos = new Set<string>();
 
@@ -846,7 +846,9 @@ async function iniciarBot(): Promise<void> {
     session: adminSession,
     headless: true,
     useInsecureChromiumArgs: true,
-    puppeteerOptions: {},
+    puppeteerOptions: {
+      userDataDir: caminhoPerfilNavegador(adminSession)
+    },
     logQR: true,
     autoClose: 0,
     waitForLogin: true,

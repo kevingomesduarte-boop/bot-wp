@@ -5,7 +5,7 @@ import { MessageService } from './MessageService';
 import { runWithTenant } from './TenantContext';
 import { SchedulerService } from './SchedulerService';
 import { SchedulerStatus } from '../types';
-import { limparLocksDoPerfil } from './BrowserProfileService';
+import { caminhoPerfilNavegador, limparLocksDoPerfil } from './BrowserProfileService';
 
 type ClientMessageHandler = (client: any, message: any, tenantId: string) => Promise<void>;
 
@@ -18,11 +18,13 @@ function nomeSessao(numero: string): string {
   return `cliente-${numero.replace(/\D/g, '')}`;
 }
 
-function opcoesPuppeteer() {
+function opcoesPuppeteer(sessionName: string) {
   return {
     headless: true,
     useInsecureChromiumArgs: true,
-    puppeteerOptions: {},
+    puppeteerOptions: {
+      userDataDir: caminhoPerfilNavegador(sessionName)
+    },
     autoClose: 0,
     waitForLogin: true
   };
@@ -100,7 +102,7 @@ export class ClientSessionService {
     if (!handler) throw new Error('O handler de mensagens dos clientes não foi configurado.');
 
     const promise = (async () => {
-      const options = opcoesPuppeteer();
+      const options = opcoesPuppeteer(sessionName);
       limparLocksDoPerfil(sessionName);
       await create({
         ...options,

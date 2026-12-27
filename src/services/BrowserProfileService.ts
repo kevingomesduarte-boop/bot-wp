@@ -8,8 +8,12 @@ const CHROMIUM_LOCK_FILES = [
   'DevToolsActivePort'
 ];
 
+export function caminhoPerfilNavegador(sessionName: string): string {
+  return resolve(process.cwd(), 'tokens', sessionName);
+}
+
 export function limparLocksDoPerfil(sessionName: string): void {
-  const profileDir = resolve(process.cwd(), 'tokens', sessionName);
+  const profileDir = caminhoPerfilNavegador(sessionName);
   if (!existsSync(profileDir)) return;
 
   for (const lockName of CHROMIUM_LOCK_FILES) {
