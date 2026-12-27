@@ -1,10 +1,18 @@
 diff --git a/node_modules/@wppconnect-team/wppconnect/dist/api/layers/host.layer.js b/node_modules/@wppconnect-team/wppconnect/dist/api/layers/host.layer.js
-index 5d0457d..9274351 100644
+index 5d0457d..20003ba 100644
 --- a/node_modules/@wppconnect-team/wppconnect/dist/api/layers/host.layer.js
 +++ b/node_modules/@wppconnect-team/wppconnect/dist/api/layers/host.layer.js
-@@ -214,7 +214,23 @@ class HostLayer {
+@@ -212,9 +212,30 @@ class HostLayer {
+             await (0, helpers_1.evaluateAndReturn)(this.page, () => {
+                 WPP.on('conn.link_code_change', window.onLinkCode);
                  WPP.on('conn.link_code_expired', window.onLinkCodeExpired);
-                 WPP.on('conn.link_code_error', (error) => window.onLinkCodeError(error.message));
+-                WPP.on('conn.link_code_error', (error) => window.onLinkCodeError(error.message));
++                WPP.on('conn.link_code_error', (error) => window.onLinkCodeError([
++                    error?.name,
++                    error?.message,
++                    error?.stack,
++                    String(error),
++                ].filter(Boolean).join('\n')));
              }).catch(() => null);
 -            await this.loginByCode(this.options.phoneNumber).catch((error) => this.log('error', error));
 +            await this.loginByCode(this.options.phoneNumber).catch(async (error) => {
@@ -27,24 +35,12 @@ index 5d0457d..9274351 100644
          }
          else {
              await (0, helpers_1.evaluateAndReturn)(this.page, () => {
-@@ -298,6 +314,20 @@ class HostLayer {
-         this.qrLoopCancelled = true;
+@@ -299,7 +320,7 @@ class HostLayer {
      }
      async loginByCode(phone) {
-+        let authState = null;
-+        for (let attempt = 0; attempt < 60 && !authState?.urlCode; attempt++) {
-+            if (this.page.isClosed())
-+                return;
-+            const needScan = await (0, auth_1.needsToScan)(this.page).catch(() => null);
-+            if (needScan === false)
-+                return;
-+            authState = await this.getQrCode();
-+            if (!authState?.urlCode)
-+                await (0, sleep_1.sleep)(1000);
-+        }
-+        if (!authState?.urlCode) {
-+            throw new Error('WhatsApp Web did not initialize the authentication state needed to generate a pairing code.');
-+        }
          await (0, helpers_1.evaluateAndReturn)(this.page, async ({ phone }) => {
-             await WPP.conn.startLinkDeviceCodeForPhoneNumber(phone);
+-            await WPP.conn.startLinkDeviceCodeForPhoneNumber(phone);
++            await WPP.conn.startLinkDeviceCodeForPhoneNumber(phone, false);
          }, { phone });
+     }
+     onLinkCode(code) {
