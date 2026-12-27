@@ -26,6 +26,7 @@ function opcoesPuppeteer(sessionName: string) {
       userDataDir: caminhoPerfilNavegador(sessionName)
     },
     autoClose: 0,
+    deviceSyncTimeout: 0,
     waitForLogin: true
   };
 }

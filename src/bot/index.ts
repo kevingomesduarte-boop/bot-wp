@@ -851,6 +851,7 @@ async function iniciarBot(): Promise<void> {
     },
     logQR: true,
     autoClose: 0,
+    deviceSyncTimeout: 0,
     waitForLogin: true,
     catchLinkCode: (code) => {
       console.log('\n========================================');
