@@ -5,6 +5,7 @@ import { MessageService } from './MessageService';
 import { runWithTenant } from './TenantContext';
 import { SchedulerService } from './SchedulerService';
 import { SchedulerStatus } from '../types';
+import { limparLocksDoPerfil } from './BrowserProfileService';
 
 type ClientMessageHandler = (client: any, message: any, tenantId: string) => Promise<void>;
 
@@ -20,9 +21,7 @@ function nomeSessao(numero: string): string {
 function opcoesPuppeteer() {
   return {
     headless: true,
-    puppeteerOptions: {
-      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
-    },
+    useInsecureChromiumArgs: true,
     autoClose: 0,
     waitForLogin: true
   };
@@ -101,6 +100,7 @@ export class ClientSessionService {
 
     const promise = (async () => {
       const options = opcoesPuppeteer();
+      limparLocksDoPerfil(sessionName);
       await create({
         ...options,
         phoneNumber: numero,

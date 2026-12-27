@@ -13,6 +13,7 @@ import { ContentQueueService } from '../services/ContentQueueService';
 import { activateUser, findUserByNumber, isUserActive } from '../database/memory.db';
 import { createHash } from 'node:crypto';
 import { runWithTenant } from '../services/TenantContext';
+import { limparLocksDoPerfil } from '../services/BrowserProfileService';
 
 let administradoresPermitidos = new Set<string>();
 
@@ -819,17 +820,14 @@ async function iniciarBot(): Promise<void> {
   await WatermarkService.carregar();
   console.log('🔐 Aguardando código de pareamento; QR Code será usado como alternativa se necessário...');
 
+  const adminSession = 'admin-sessao-pareamento-v2';
+  limparLocksDoPerfil(adminSession);
+
   const client = await create({
     phoneNumber: BOT_CONFIG.adminNumber,
-    session: 'admin-sessao-pareamento-v2',
+    session: adminSession,
     headless: true,
-    puppeteerOptions: {
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage'
-      ]
-    },
+    useInsecureChromiumArgs: true,
     logQR: true,
     autoClose: 0,
     waitForLogin: true,

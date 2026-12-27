@@ -91,8 +91,8 @@ Antes de iniciar o bot, edite `src/config/bot.config.ts`:
 
 ```ts
 export const BOT_CONFIG = {
-  adminNumber: 'SEU_NUMERO_COM_DDI',
-  whatsappLink: 'SEU_LINK_DE_CONTATO'
+  adminNumber: '5592985870610',
+  whatsappLink: 'https://wa.me/message/3WJTZENESZ43L1'
 };
 ```
 
