@@ -838,7 +838,7 @@ async function iniciarBot(): Promise<void> {
   await WatermarkService.carregar();
   console.log('🔐 Solicitando código de pareamento do WhatsApp para a conta administradora...');
 
-  const adminSession = 'admin-sessao-pareamento-v3';
+  const adminSession = 'admin-sessao-pareamento-v4';
   limparLocksDoPerfil(adminSession);
 
   const client = await create({
