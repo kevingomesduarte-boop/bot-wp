@@ -2,7 +2,6 @@
 // ARQUIVO PRINCIPAL DO BOT — ATUALIZADO
 // ==============================================
 
-import { create } from '@wppconnect-team/wppconnect';
 import { BOT_CONFIG } from '../config/bot.config';
 import { AdminController } from '../controllers/AdminController';
 import { UserController } from '../controllers/UserController';
@@ -13,7 +12,7 @@ import { ContentQueueService } from '../services/ContentQueueService';
 import { activateUser, findUserByNumber, isUserActive } from '../database/memory.db';
 import { createHash } from 'node:crypto';
 import { runWithTenant } from '../services/TenantContext';
-import { caminhoPerfilNavegador, limparLocksDoPerfil } from '../services/BrowserProfileService';
+import { WhatsAppSession } from '../services/WhatsAppSessionService';
 
 let administradoresPermitidos = new Set<string>();
 
@@ -832,36 +831,32 @@ async function receberMensagemCliente(client: any, message: any, numeroCliente: 
 }
 
 // ==============================================
-// 🚀 INICIALIZAÇÃO DO WPPCONNECT
+// 🚀 INICIALIZAÇÃO DO WHATSAPP
 // ==============================================
 async function iniciarBot(): Promise<void> {
   await WatermarkService.carregar();
   console.log('🔐 Solicitando código de pareamento do WhatsApp para a conta administradora...');
 
-  const adminSession = 'admin-sessao-pareamento-v4';
-  limparLocksDoPerfil(adminSession);
-
-  const client = await create({
-    phoneNumber: BOT_CONFIG.adminNumber.replace(/\D/g, ''),
-    session: adminSession,
-    headless: true,
-    useInsecureChromiumArgs: true,
-    puppeteerOptions: {
-      userDataDir: caminhoPerfilNavegador(adminSession)
-    },
-    logQR: true,
-    autoClose: 0,
-    deviceSyncTimeout: 0,
-    waitForLogin: true,
-    catchLinkCode: (code) => {
+  const client = await WhatsAppSession.create({
+    sessionName: 'admin',
+    phoneNumber: BOT_CONFIG.adminNumber,
+    onPairingCode: (code) => {
       console.log('\n========================================');
       console.log('📱 CÓDIGO DE PAREAMENTO DO WHATSAPP');
       console.log('No celular: Aparelhos conectados → Conectar aparelho → Conectar com número de telefone');
       console.log('========================================');
       console.log(`\x1b[1;30;103m   ${code}   \x1b[0m`);
+    },
+    onPairingError: () => {
+      console.error('❌ Não foi possível gerar o código de pareamento do administrador.');
+    },
+    onFatalError: (error) => {
+      console.error('❌ A sessão administradora foi desconectada. Verifique a autenticação antes de reiniciar o bot:', error);
+      process.exitCode = 1;
     }
   });
 
+  await client.waitUntilOpen();
   console.log('✅ BOT CONECTADO COM SUCESSO!');
   await carregarIdentidadesDoAdministrador(client);
 
@@ -880,3 +875,20 @@ iniciarBot().catch((erro) => {
   console.error('❌ ERRO AO INICIAR O BOT:', erro);
   process.exitCode = 1;
 });
+
+let encerrando = false;
+async function encerrarSessoes(signal: NodeJS.Signals): Promise<void> {
+  if (encerrando) return;
+  encerrando = true;
+  console.log(`Encerrando as sessões WhatsApp após ${signal}...`);
+  try {
+    await WhatsAppSession.closeAll();
+    process.exit(0);
+  } catch (erro) {
+    console.error('❌ Não foi possível salvar/encerrar todas as sessões WhatsApp:', erro);
+    process.exit(1);
+  }
+}
+
+process.once('SIGINT', () => { void encerrarSessoes('SIGINT'); });
+process.once('SIGTERM', () => { void encerrarSessoes('SIGTERM'); });

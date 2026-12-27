@@ -1,7 +1,7 @@
 # Divu Bot
 
 Bot de gerenciamento de divulgações pelo WhatsApp, desenvolvido com
-Node.js, TypeScript e [WPPConnect](https://wppconnect.io/).
+Node.js, TypeScript e [Baileys](https://baileys.wiki/).
 O projeto oferece um painel de administração e sessões independentes para
 clientes. Cada cliente prepara a própria fila de textos e imagens, seleciona
 os grupos da sua conta e pode controlar envios manuais ou automáticos.
@@ -28,7 +28,7 @@ os grupos da sua conta e pode controlar envios manuais ou automáticos.
 ## O que o projeto faz
 
 - Conecta uma conta de WhatsApp administradora e contas de clientes usando
-  sessões próprias do WPPConnect.
+  sessões próprias do Baileys.
 - Permite ao administrador cadastrar clientes com prazo de validade,
   gerar chaves de ativação de uso único, iniciar o pareamento e renovar ou
   remover cadastros.
@@ -48,9 +48,9 @@ correspondente. O bot não cria um número de WhatsApp separado.
 
 - **Node.js** executa o projeto e gerencia dependências pelo npm.
 - **TypeScript** implementa os controladores e serviços.
-- **WPPConnect** conecta e opera as sessões do WhatsApp.
-- **Puppeteer/Chromium** é usado pelo WPPConnect para as sessões headless.
+- **Baileys** conecta e opera as sessões do WhatsApp sem Chromium.
 - **esbuild** gera o bundle JavaScript de produção.
+- **SQLite do Node.js** mantém as credenciais de cada sessão em uma base local.
 - **Sharp** e `bmp-js` convertem imagens da fila para JPEG.
 - Os cadastros e configurações são armazenados em arquivos JSON locais.
 
@@ -65,7 +65,7 @@ Principais diretórios:
 | `src/models/` | Tipos dos usuários, grupos e itens de conteúdo. |
 | `src/config/bot.config.ts` | Número de administração e valores padrão do bot. |
 | `data/` | Dados operacionais e mídia da fila; não deve ser versionado. |
-| `tokens/` | Sessões/perfis locais do WhatsApp; não deve ser versionado. |
+| `tokens/` | Bancos locais de autenticação do WhatsApp; não deve ser versionado. |
 
 ## Requisitos
 
@@ -121,11 +121,10 @@ Inicie o modo de desenvolvimento:
 npm run dev
 ```
 
-Na primeira execução, acompanhe o terminal: o WPPConnect tenta exibir o código
-oficial de pareamento. Se a geração falhar, ele tenta mostrar um QR Code como
-alternativa. No WhatsApp da conta configurada como administradora, use
-**Aparelhos conectados → Conectar aparelho** e escolha o método correspondente.
-O processo precisa continuar ativo para que o bot receba comandos.
+Na primeira execução, o código oficial de pareamento será exibido no terminal.
+No WhatsApp da conta configurada como administradora, use **Aparelhos
+conectados → Conectar aparelho → Conectar com número de telefone** e informe
+o código. O processo precisa continuar ativo para que o bot receba comandos.
 
 O administrador envia seus comandos no chat consigo mesmo. Use `/menu` ou
 `/ajuda` para consultar o painel.
@@ -164,9 +163,11 @@ cadastro. `/renovarusuario` estende a validade atual, ou começa a contar de
 agora se o cadastro já tiver vencido.
 
 O pareamento do cliente é associado ao cadastro e pode ser restaurado quando o
-bot reinicia, desde que os dados e os arquivos locais da sessão tenham sido
-preservados. Ao vencer a licença, os comandos e envios do cliente são
-suspensos; os arquivos da sessão não são apagados automaticamente.
+bot reinicia, desde que os dados e os arquivos SQLite em `tokens/baileys/`
+tenham sido preservados. Baileys não reutiliza sessões antigas do WPPConnect;
+cada conta precisa parear novamente após a migração. Ao vencer a licença, os
+comandos e envios do cliente são suspensos; os arquivos da sessão não são
+apagados automaticamente.
 
 ## Comandos do administrador
 
@@ -262,7 +263,7 @@ localmente:
 - `data/tenants/NUMERO.json`: grupos, fila, intervalo e configurações de cada
   cliente; o tenant da administração também tem seu próprio arquivo.
 - `data/tenants/NUMERO/media/`: imagens da fila convertidas para JPEG.
-- `tokens/`: sessões e perfis locais usados pelo WPPConnect/Chromium.
+- `tokens/baileys/`: credenciais SQLite locais de cada sessão.
 
 Faça backups seguros de `data/` e `tokens/` antes de trocar de máquina,
 reinstalar ou atualizar a implantação. Restrinja o acesso a esses backups:
@@ -310,16 +311,13 @@ do projeto.
    `BUILD` gera `dist/index.js` e `START` inicia esse bundle; a implantação deve
    executar o build antes de iniciar o bot.
 3. Mantenha `data/` e `tokens/` em armazenamento persistente, com acesso
-   restrito. Não compartilhe o mesmo diretório `tokens/` entre processos ou
-   réplicas diferentes do bot: cada perfil Chromium só pode ser aberto por um
-   processo de cada vez.
-4. Dimensione a memória para o número de sessões WhatsApp simultâneas. Cada
-   sessão usa Chromium; o valor de 512 MB pode ser insuficiente quando há mais
-   de uma sessão ativa. A memória disponível depende do plano da hospedagem.
+   restrito. Não execute réplicas concorrentes usando as mesmas contas do
+   WhatsApp.
+4. Dimensione a memória para o número de sessões WhatsApp simultâneas e para
+   a sincronização de mensagens; não há processos Chromium.
 5. Inicie o serviço e acompanhe os logs para concluir o pareamento da conta
-   administradora. Se o navegador reportar que o perfil está em uso, primeiro
-   confirme que não há outro processo usando o mesmo armazenamento. Não remova
-   arquivos de bloqueio enquanto o bot ou outra réplica estiver ativa.
+   administradora. O código é mostrado no terminal e deve ser usado em
+   **Aparelhos conectados → Conectar com número de telefone**.
 6. Faça e teste backups de `data/` e `tokens/` antes de atualizações. Arquivos
    `backup-*.zip` locais são excluídos do Git e do pacote de deploy.
 
@@ -330,10 +328,10 @@ hospedagem antes de publicar dados operacionais.
 
 ## Limitações conhecidas
 
-- A conexão depende do WhatsApp e do WPPConnect; mudanças no WhatsApp Web podem
-  exigir atualização de dependências ou novo pareamento.
-- Cada cliente usa uma sessão de navegador headless própria, consumindo memória
-  adicional.
+- Baileys é uma biblioteca não oficial baseada no protocolo WhatsApp Web.
+  Mudanças no serviço podem exigir atualização de dependências ou novo
+  pareamento; o uso também está sujeito às regras do WhatsApp.
+- Cada cliente mantém uma sessão autenticada própria em `tokens/baileys/`.
 - Os arquivos JSON são adequados para uma implantação local simples, mas não
   oferecem as funcionalidades de concorrência, replicação e administração de
   um banco de dados multi-instância.

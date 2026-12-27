@@ -1,6 +1,6 @@
 // ==============================================
 // SERVIÇO DE MENSAGENS
-// Responsável por enviar as mensagens reais pelo WPPConnect
+// Responsável por enviar as mensagens reais pelo WhatsApp
 // e agendar a exclusão!
 // ==============================================
 
@@ -12,8 +12,8 @@ import { WatermarkService } from './WatermarkService';
 import { currentTenantId, runWithTenant } from './TenantContext';
 import { ContentQueueService } from './ContentQueueService';
 
-// Variável global para guardar o cliente do WPPConnect
-const wppClients = new Map<string, any>();
+// Clientes WhatsApp ativos por tenant
+const whatsappClients = new Map<string, any>();
 
 // Chats cuja conversa local será limpa após o último envio do bot.
 interface ChatParaLimpar {
@@ -55,9 +55,9 @@ function garantirVerificador(tenantId: string): void {
 
 export class MessageService {
 
-  // 🤖 RECEBE O CLIENTE DO WPPCONNECT
+  // 🤖 RECEBE O CLIENTE WHATSAPP
   public static setClient(cliente: any, tenantId = currentTenantId()): void {
-    wppClients.set(tenantId, cliente);
+    whatsappClients.set(tenantId, cliente);
   }
 
   // 📤 ENVIAR MENSAGEM PARA VÁRIOS GRUPOS
@@ -66,8 +66,8 @@ export class MessageService {
     conteudo: string | ContentItem
   ): Promise<GroupDeliveryResult[]> {
 
-    const wppClient = wppClients.get(currentTenantId());
-    if (!wppClient) {
+    const whatsappClient = whatsappClients.get(currentTenantId());
+    if (!whatsappClient) {
       const error = 'Sessão WhatsApp não conectada.';
       console.error(`❌ ${error} Tenant: ${currentTenantId()}`);
       return grupos.map(grupo => ({
@@ -106,16 +106,16 @@ export class MessageService {
       try {
         console.log(`📤 ENVIANDO PARA: ${grupo.name} (${grupo.number})`);
         
-        // 🚀 ENVIO REAL PELO WPPCONNECT!
+        // 🚀 ENVIO REAL PELO WHATSAPP!
         if (typeof conteudo !== 'string' && conteudo.type === 'image') {
-          await wppClient.sendImage(
+          await whatsappClient.sendImage(
               chatId,
               ContentQueueService.caminhoDaMidia(conteudo.mediaFile),
               conteudo.mediaFile,
               conteudoComAssinatura
           );
         } else {
-          await wppClient.sendText(chatId, conteudoComAssinatura);
+          await whatsappClient.sendText(chatId, conteudoComAssinatura);
         }
         
         // Reinicia o prazo no último envio para não limpar mensagens novas cedo demais.
@@ -151,8 +151,8 @@ export class MessageService {
 
   // ⏰ VERIFICAR E APAGAR AS MENSAGENS AGENDADAS
   public static async verificarEApagar(): Promise<void> {
-    const wppClient = wppClients.get(currentTenantId());
-    if (!wppClient) {
+    const whatsappClient = whatsappClients.get(currentTenantId());
+    if (!whatsappClient) {
       console.error(`❌ Não há sessão WhatsApp conectada para ${currentTenantId()}.`);
       return;
     }
@@ -169,7 +169,7 @@ export class MessageService {
 
       try {
         console.log(`🧹 LIMPANDO HISTÓRICO LOCAL DO GRUPO: ${chat.chatId}`);
-        const limpou = await wppClient.clearChat(chat.chatId, false);
+        const limpou = await whatsappClient.clearChat(chat.chatId, false);
         if (!limpou) {
           throw new Error(`O WhatsApp não confirmou a limpeza do grupo ${chat.chatId}.`);
         }

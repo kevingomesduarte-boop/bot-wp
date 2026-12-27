@@ -1,11 +1,10 @@
-import { create } from '@wppconnect-team/wppconnect';
 import { users, updateUser, setSchedulerStatus } from '../database/memory.db';
 import { BOT_CONFIG } from '../config/bot.config';
 import { MessageService } from './MessageService';
 import { runWithTenant } from './TenantContext';
 import { SchedulerService } from './SchedulerService';
 import { SchedulerStatus } from '../types';
-import { caminhoPerfilNavegador, limparLocksDoPerfil } from './BrowserProfileService';
+import { WhatsAppSession } from './WhatsAppSessionService';
 
 type ClientMessageHandler = (client: any, message: any, tenantId: string) => Promise<void>;
 
@@ -16,19 +15,6 @@ const expiracoesProcessadas = new Set<string>();
 
 function nomeSessao(numero: string): string {
   return `cliente-${numero.replace(/\D/g, '')}`;
-}
-
-function opcoesPuppeteer(sessionName: string) {
-  return {
-    headless: true,
-    useInsecureChromiumArgs: true,
-    puppeteerOptions: {
-      userDataDir: caminhoPerfilNavegador(sessionName)
-    },
-    autoClose: 0,
-    deviceSyncTimeout: 0,
-    waitForLogin: true
-  };
 }
 
 export class ClientSessionService {
@@ -101,15 +87,13 @@ export class ClientSessionService {
     adminChatId: string
   ): void {
     if (!handler) throw new Error('O handler de mensagens dos clientes não foi configurado.');
+    const numeroNormalizado = numero.replace(/\D/g, '');
 
     const promise = (async () => {
-      const options = opcoesPuppeteer(sessionName);
-      limparLocksDoPerfil(sessionName);
-      await create({
-        ...options,
+      const client = await WhatsAppSession.create({
+        sessionName,
         phoneNumber: numero,
-        session: sessionName,
-        catchLinkCode: async (code: string) => {
+        onPairingCode: async (code) => {
           const texto = [
             '🔐 *Código de pareamento do WhatsApp*',
             '',
@@ -119,17 +103,30 @@ export class ClientSessionService {
             'Este código é usado somente para conectar a conta no WhatsApp. A key do cliente é validada depois pelo comando /key.'
           ].join('\n');
           await adminClient.sendText(adminChatId, texto);
-          console.log(`Código de pareamento emitido para o cliente ${numero}.`);
+          console.log(`Código de pareamento enviado ao administrador para o cliente ${numero}.`);
+        },
+        onPairingError: async () => {
+          await adminClient.sendText(
+            adminChatId,
+            `❌ Não foi possível gerar o código de pareamento do cliente ${numero}. Confira os logs e tente novamente.`
+          );
+        },
+        onFatalError: async (error) => {
+          conexoes.delete(numeroNormalizado);
+          console.error(`❌ Sessão do cliente ${numero} precisa ser pareada novamente:`, error);
+          await adminClient.sendText(
+            adminChatId,
+            `❌ A sessão do cliente ${numero} foi desconectada. Será necessário pareá-la novamente.`
+          );
         }
-      }).then((client: any) => {
-        MessageService.setClient(client, numero);
-        client.onAnyMessage(async (message: any) => {
-          await runWithTenant(numero, () => handler!(client, message, numero));
-        });
-        void runWithTenant(numero, () => SchedulerService.restaurar()).catch(erro => {
-          console.error(`❌ Não foi possível restaurar o agendamento do cliente ${numero}:`, erro);
-        });
-        console.log(`✅ Sessão do cliente ${numero} conectada.`);
+      });
+      MessageService.setClient(client, numero);
+      client.onAnyMessage(async (message: any) => {
+        await runWithTenant(numero, () => handler!(client, message, numero));
+      });
+      await client.waitUntilOpen();
+      void runWithTenant(numero, () => SchedulerService.restaurar()).catch(erro => {
+        console.error(`❌ Não foi possível restaurar o agendamento do cliente ${numero}:`, erro);
       });
     })();
 
