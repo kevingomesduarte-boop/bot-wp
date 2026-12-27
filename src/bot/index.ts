@@ -818,24 +818,25 @@ async function receberMensagemCliente(client: any, message: any, numeroCliente: 
 // ==============================================
 async function iniciarBot(): Promise<void> {
   await WatermarkService.carregar();
-  console.log('🔐 Aguardando QR Code do WhatsApp para parear a conta administradora...');
+  console.log('🔐 Solicitando código de pareamento do WhatsApp para a conta administradora...');
 
-  const adminSession = 'admin-sessao-pareamento-v2';
+  const adminSession = 'admin-sessao-pareamento-v3';
   limparLocksDoPerfil(adminSession);
 
   const client = await create({
+    phoneNumber: BOT_CONFIG.adminNumber.replace(/\D/g, ''),
     session: adminSession,
     headless: true,
     useInsecureChromiumArgs: true,
     logQR: true,
     autoClose: 0,
     waitForLogin: true,
-    catchQR: (_base64Qr: string, qrAscii: string) => {
+    catchLinkCode: (code) => {
       console.log('\n========================================');
-      console.log('📱 QR CODE DO WHATSAPP');
-      console.log('Escaneie no WhatsApp: Aparelhos conectados → Conectar aparelho');
+      console.log('📱 CÓDIGO DE PAREAMENTO DO WHATSAPP');
+      console.log('No celular: Aparelhos conectados → Conectar aparelho → Conectar com número de telefone');
       console.log('========================================');
-      if (qrAscii) console.log(qrAscii);
+      console.log(`\x1b[1;30;103m   ${code}   \x1b[0m`);
     }
   });
 
