@@ -71,11 +71,13 @@ function somenteNumero(valor: string): string {
   return valor.replace(/@(?:c\.us|lid|g\.us)$/i, '').replace(/\D/g, '');
 }
 
-async function identificarRemetente(client: any, message: any): Promise<{
+interface IdentidadeRemetente {
   completo: string;
   numero: string;
   candidatos: string[];
-}> {
+}
+
+async function identificarRemetente(client: any, message: any): Promise<IdentidadeRemetente> {
   const completo = String(
     message.from ??
     message.sender?.id ??
@@ -90,6 +92,17 @@ async function identificarRemetente(client: any, message: any): Promise<{
     String(message.sender?.id ?? ''),
     String(message.sender?.isMe ? message.to : ''),
   ].filter(Boolean);
+
+  if (candidatos.some(candidato =>
+    administradoresPermitidos.has(candidato) ||
+    administradoresPermitidos.has(somenteNumero(candidato))
+  )) {
+    return {
+      completo,
+      numero: somenteNumero(BOT_CONFIG.adminNumber),
+      candidatos,
+    };
+  }
 
   if (typeof client.getPnLidEntry === 'function') {
     for (const candidato of new Set(candidatos.filter(id => /@lid$/i.test(id)))) {
@@ -155,11 +168,14 @@ function identidadeCorrespondeAoNumero(
     );
 }
 
-async function ehConversaDoProprioAdministrador(client: any, message: any): Promise<boolean> {
+async function ehConversaDoProprioAdministrador(
+  client: any,
+  message: any,
+  remetente: IdentidadeRemetente
+): Promise<boolean> {
   if (message.fromMe !== true && message.sender?.isMe !== true) return false;
 
   const numeroAdmin = somenteNumero(BOT_CONFIG.adminNumber);
-  const remetente = await identificarRemetente(client, message);
   const destinatario = await identificarRemetente(client, { from: message.to });
   const ehIdentidadeAdmin = (identidade: typeof remetente): boolean =>
     identidade.numero === numeroAdmin ||
@@ -251,12 +267,14 @@ async function receberMensagem(client: any, message: any): Promise<void> {
     return;
   }
 
-  if (!(await ehConversaDoProprioAdministrador(client, message))) {
+  if (message.fromMe !== true && message.sender?.isMe !== true) return;
+
+  const remetenteInfo = await identificarRemetente(client, message);
+  if (!(await ehConversaDoProprioAdministrador(client, message, remetenteInfo))) {
     console.warn('⚠️ Comando ignorado: não foi possível confirmar que foi enviado pelo administrador para o próprio chat.');
     return;
   }
 
-  const remetenteInfo = await identificarRemetente(client, message);
   const remetenteCompleto = remetenteInfo.completo;
   const remetente = remetenteInfo.numero || remetenteCompleto.replace(/@lid$/i, '');
 
