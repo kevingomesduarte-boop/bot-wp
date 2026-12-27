@@ -174,6 +174,12 @@ async function ehConversaDoProprioAdministrador(
 ): Promise<boolean> {
   if (message.fromMe !== true && message.sender?.isMe !== true) return false;
 
+  const remetenteDaSessao = String(message.sender?.id ?? '');
+  const destino = String(message.to ?? '');
+  if (remetenteDaSessao && destino && remetenteDaSessao === destino) {
+    return true;
+  }
+
   const numeroAdmin = somenteNumero(BOT_CONFIG.adminNumber);
   const destinatario = await identificarRemetente(client, { from: message.to });
   const ehIdentidadeAdmin = (identidade: typeof remetente): boolean =>
