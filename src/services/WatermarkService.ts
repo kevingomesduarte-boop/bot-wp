@@ -62,8 +62,9 @@ export class WatermarkService {
       texto.trimEnd(),
       '',
       '━━━━━━━━━━━━━━━━━━',
-      '📲 WhatsApp do administrador:',
-      BOT_CONFIG.whatsappLink
+      '📢 *Divulgações Resolvix*',
+      '📞 Contato: (92) 98587-0610',
+      '🔗 https://wa.me/5592985870610'
     ].join('\n');
   }
 }
