@@ -65,7 +65,7 @@ export class ClientSessionService {
       ) {
         const chatId = BOT_CONFIG.adminNumber.includes('@')
           ? BOT_CONFIG.adminNumber
-          : `${BOT_CONFIG.adminNumber}@c.us`;
+: `${BOT_CONFIG.adminNumber.replace(/^(55\d{2})9(\d{8})$/, '$1$2')}@c.us`;
         this.iniciarConexao(
           user.number,
           user.sessionName,
