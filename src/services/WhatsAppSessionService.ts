@@ -381,7 +381,13 @@ export class WhatsAppSession {
     }
 
     const ownJid = wppJid(this.socket.user?.id ?? '');
-    const message = normalizeMessage(rawMessage, ownJid);
+     const message = normalizeMessage(rawMessage, ownJid);
+         // Reconhece a conversa consigo mesmo quando o WhatsApp usa @lid
+    const ownLid = jidNormalizedUser(this.socket.user?.lid ?? '');
+    const chatJid = jidNormalizedUser(rawMessage.key.remoteJid ?? '');
+    if (message.fromMe && ownLid && chatJid === ownLid) {
+      message.to = message.sender.id;
+    }
     for (const handler of this.handlers) {
       void Promise.resolve(handler(message)).catch(error => {
         console.error(`Erro ao processar mensagem na sessão ${this.options.sessionName}:`, error);
