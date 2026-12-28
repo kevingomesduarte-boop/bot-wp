@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import makeWASocket, {
   DisconnectReason,
@@ -228,6 +228,7 @@ export class WhatsAppSession {
   public async sendText(chatId: string, text: string): Promise<void> {
     const result = await this.socket.sendMessage(baileysJid(chatId), { text });
     if (!result) throw new Error(`O WhatsApp não confirmou o envio para ${chatId}.`);
+    this.guardarEnviada(result.key);
   }
 
   public async sendImage(
@@ -244,6 +245,7 @@ export class WhatsAppSession {
       caption
     });
     if (!result) throw new Error(`O WhatsApp não confirmou o envio da imagem para ${chatId}.`);
+    this.guardarEnviada(result.key);
   }
 
   public async downloadMedia(message: NormalizedWhatsAppMessage): Promise<string> {
@@ -290,8 +292,27 @@ export class WhatsAppSession {
     };
   }
 
+  private arquivoEnviadas(): string {
+    const pasta = resolve(process.cwd(), 'data');
+    mkdirSync(pasta, { recursive: true });
+    return resolve(pasta, 'enviadas-' + this.options.sessionName + '.json');
+  }
+
+  private lerEnviadas(): any[] {
+    try { return JSON.parse(readFileSync(this.arquivoEnviadas(), 'utf8')); } catch { return []; }
+  }
+
+  private guardarEnviada(key: any): void {
+    if (!key?.remoteJid?.endsWith('@g.us')) return;
+    writeFileSync(this.arquivoEnviadas(), JSON.stringify([...this.lerEnviadas(), key]));
+  }
+
   public async clearChat(chatId: string, _includeStarred = false): Promise<boolean> {
-    await this.socket.chatModify({ clear: true, lastMessages: [] }, baileysJid(chatId));
+    const jid = baileysJid(chatId);
+    const key = this.lerEnviadas().find(item => item.remoteJid === jid);
+    if (!key) return true;
+    await this.socket.sendMessage(jid, { delete: key });
+    writeFileSync(this.arquivoEnviadas(), JSON.stringify(this.lerEnviadas().filter(item => item.id !== key.id)));
     return true;
   }
 

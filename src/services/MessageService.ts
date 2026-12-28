@@ -121,7 +121,7 @@ export class MessageService {
         // Reinicia o prazo no último envio para não limpar mensagens novas cedo demais.
         const agendamentos = chatsParaLimpar();
         const agendamentoExistente = agendamentos.findIndex(item => item.chatId === chatId);
-        if (agendamentoExistente >= 0) agendamentos.splice(agendamentoExistente, 1);
+        
         agendamentos.push({
           chatId,
           dataEnvio: new Date(),
@@ -168,7 +168,7 @@ export class MessageService {
       if (tempoDecorrido < chat.tempoParaApagar) continue;
 
       try {
-        console.log(`🧹 LIMPANDO HISTÓRICO LOCAL DO GRUPO: ${chat.chatId}`);
+        console.log(`🧹 APAGANDO MENSAGEM DO GRUPO: ${chat.chatId}`);
         const limpou = await whatsappClient.clearChat(chat.chatId, false);
         if (!limpou) {
           throw new Error(`O WhatsApp não confirmou a limpeza do grupo ${chat.chatId}.`);
