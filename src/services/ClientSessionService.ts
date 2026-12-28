@@ -125,6 +125,7 @@ export class ClientSessionService {
         await runWithTenant(numero, () => handler!(client, message, numero));
       });
       await client.waitUntilOpen();
+      (this as any).tentativas?.delete(numero);
       void runWithTenant(numero, () => SchedulerService.restaurar()).catch(erro => {
         console.error(`❌ Não foi possível restaurar o agendamento do cliente ${numero}:`, erro);
       });
@@ -133,6 +134,16 @@ export class ClientSessionService {
     conexoes.set(numero, promise);
     void promise.catch(async (erro) => {
       conexoes.delete(numero);
+      if (String(erro).includes("QR refs attempts ended")) {
+        const tentativas = ((this as any).tentativas ??= new Map());
+        const n = (tentativas.get(numero) ?? 0) + 1;
+        if (n < 10) {
+          tentativas.set(numero, n);
+          this.iniciarConexao(numero, sessionName, adminClient, adminChatId);
+          return;
+        }
+        tentativas.delete(numero);
+      }
       console.error(`❌ Erro na sessão do cliente ${numero}:`, erro);
       await adminClient.sendText(
         adminChatId,
