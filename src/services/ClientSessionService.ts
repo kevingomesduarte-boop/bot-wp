@@ -93,7 +93,7 @@ export class ClientSessionService {
       const client = await WhatsAppSession.create({
         sessionName,
         phoneNumber: numero,
-        onPairingCode: async (code) => {
+        onPairingCode: async (code) => { ((this as any).pareando ??= new Set()).add(numero);
           const texto = [
             '🔐 *Código de pareamento do WhatsApp*',
             '',
@@ -124,7 +124,7 @@ export class ClientSessionService {
       client.onAnyMessage(async (message: any) => {
         await runWithTenant(numero, () => handler!(client, message, numero));
       });
-      await client.waitUntilOpen();
+      await client.waitUntilOpen(); if ((this as any).pareando?.delete(numero)) await adminClient.sendText(adminChatId, `✅ Pareamento concluído! Cliente: ${numero}`).catch(() => {});
       (this as any).tentativas?.delete(numero);
       void runWithTenant(numero, () => SchedulerService.restaurar()).catch(erro => {
         console.error(`❌ Não foi possível restaurar o agendamento do cliente ${numero}:`, erro);
