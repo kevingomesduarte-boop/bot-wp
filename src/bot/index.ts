@@ -228,7 +228,9 @@ function ehAdministrador(message: any, remetente: string, candidatos: string[]):
   }
 
   const numeroConfigurado = somenteNumero(BOT_CONFIG.adminNumber);
-  if (remetente === numeroConfigurado) {
+  // Aceita o número do ADM com ou sem o 9º dígito
+  const semNono = (n: string) => n.replace(/^(55\d{2})9(\d{8})$/, '$1$2');
+  if (semNono(remetente) === semNono(numeroConfigurado)) {
     return true;
   }
 
@@ -237,7 +239,6 @@ function ehAdministrador(message: any, remetente: string, candidatos: string[]):
     administradoresPermitidos.has(somenteNumero(candidato))
   );
 }
-
 // ==============================================
 // 🧠 FUNÇÃO PRINCIPAL QUE RECEBE TODAS AS MENSAGENS
 // ==============================================
