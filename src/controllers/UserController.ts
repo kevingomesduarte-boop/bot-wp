@@ -71,71 +71,49 @@ export class UserController {
       : numeroAdminCompleto;
     const tem = (permissao: string): boolean => cliente.permissions.includes(permissao);
 
-    const secaoComandos = (titulo: string, comandos: string[]): string => {
-      const liberados = comandos.filter(comando => tem(comando));
-      if (liberados.length === 0) return '';
-
-      const detalhes: Record<string, string> = {
-        listargrupos: '📋 `/listargrupos` — confira os grupos cadastrados.',
-        buscagrupo: '🔎 `/buscagrupo` — encontra e cadastra todos os grupos em que sua conta participa.',
-        confirmagrupos: '✅ `/confirmagrupos` — confirma os grupos ativos e os habilita para divulgação.',
-        removergruposinativos: '🗑️ `/removergruposinativos` — remove grupos inativos ou dos quais você saiu.',
-        texto: '✍️ `/texto SUA MENSAGEM` — salva um texto na fila.',
-        foto: '📷 Envie `/foto` e depois mande a imagem. Após salvá-la, envie `/legenda TEXTO` para adicionar ou atualizar a legenda da última foto. O bot converte formatos comuns para JPG.',
-        conteudo: '📋 `/conteudo` — mostra os textos e fotos da fila.',
-        excluirconteudo: '🗑️ `/excluirconteudo NÚMERO` — apaga um item da fila.',
-        apagarmensagem: '🧹 `/apagarmensagem MINUTOS` — após cada novo envio, limpa todo o histórico local do grupo na conta pareada, inclusive as mensagens recebidas. Não apaga o histórico dos outros participantes.',
-        entra: '🔗 `/entra LINK` — mostra o convite para você abrir e entrar no grupo.',
-        disparar: '🧪 `/disparar` — envia o primeiro item da fila uma vez para cada grupo ativo e informa o resultado de cada envio. É um envio real.',
-        iniciardisparo: '🚀 `/iniciardisparo` — inicia a divulgação automática da fila usando o intervalo definido em `/tempo`.',
-        tempo: '⏱️ `/tempo MINUTOS` — define o intervalo entre os disparos automáticos.',
-        parardisparo: '⏹️ `/parardisparo` — interrompe a divulgação.',
-      };
-
-      return [
-        '',
-        titulo,
-        ...liberados.map(comando => detalhes[comando] ?? `• \`/${comando}\``)
-      ].join('\n');
+    const detalhes: Record<string, string> = {
+      texto: '✍️ */texto* MENSAGEM\n     Salva um texto',
+      foto: '📷 */foto*\n     Depois envie a imagem\n🏷️ */legenda* TEXTO\n     Legenda da última foto',
+      conteudo: '📋 */conteudo*\n     Mostra a sua fila',
+      excluirconteudo: '🗑️ */excluirconteudo* NÚMERO\n     Apaga um item da fila',
+      buscagrupo: '🔎 */buscagrupo*\n     Busca todos os seus grupos',
+      confirmagrupos: '✅ */confirmagrupos*\n     Confirma quem vai receber',
+      listargrupos: '📋 */listargrupos*\n     Mostra os grupos e o status',
+      removergruposinativos: '🧽 */removergruposinativos*\n     Limpa os grupos inativos',
+      entra: '🔗 */entra* LINK\n     Abre o convite de um grupo',
+      disparar: '🧪 */disparar*\n     Envia 1 vez para os grupos',
+      iniciardisparo: '▶️ */iniciardisparo*\n     Liga o envio automático',
+      tempo: '⏱️ */tempo* MINUTOS\n     Intervalo entre os envios',
+      parardisparo: '⏹️ */parardisparo*\n     Desliga o envio',
+      apagarmensagem: '🧹 */apagarmensagem* MINUTOS\n     Apaga para todos o que o bot enviou'
     };
 
-    const passos: string[] = [];
-    if (tem('texto') || tem('foto')) passos.push('1️⃣ Salve textos e fotos que deseja divulgar.');
-    if (tem('listargrupos') || tem('buscagrupo')) passos.push('2️⃣ Confira ou localize os grupos que receberão as divulgações.');
-    if (tem('iniciardisparo')) passos.push('3️⃣ Inicie o envio com `/iniciardisparo`.');
-    if (tem('parardisparo')) passos.push('4️⃣ Para parar, envie `/parardisparo`.');
+    const secao = (titulo: string, comandos: string[]): string => {
+      const liberados = comandos.filter(comando => tem(comando));
+      if (liberados.length === 0) return '';
+      return ['', '┏━━ ' + titulo, '', ...liberados.map(c => detalhes[c] ?? '• /' + c)].join('\n');
+    };
 
     const secoes = [
-      secaoComandos('*📝 1. Conteúdo para enviar*', [
-        'texto', 'foto', 'conteudo', 'excluirconteudo'
-      ]),
-      secaoComandos('*👥 2. Grupos que vão receber*', [
-        'listargrupos', 'buscagrupo', 'confirmagrupos', 'removergruposinativos', 'entra'
-      ]),
-      secaoComandos('*🚀 3. Iniciar e controlar o envio*', [
-        'disparar', 'iniciardisparo', 'tempo', 'parardisparo', 'apagarmensagem'
-      ]),
+      secao('👥 *GRUPOS*', ['buscagrupo', 'confirmagrupos', 'listargrupos', 'removergruposinativos', 'entra']),
+      secao('📝 *CONTEÚDO*', ['texto', 'foto', 'conteudo', 'excluirconteudo']),
+      secao('🚀 *ENVIO*', ['disparar', 'iniciardisparo', 'tempo', 'parardisparo', 'apagarmensagem'])
     ].filter(Boolean);
 
     return [
-      '📣 *PAINEL DE DIVULGAÇÃO*',
+      '╔══════════════════╗',
+      '   📣 *PAINEL DO CLIENTE*',
+      '╚══════════════════╝',
       '',
-      '👋 Aqui você prepara o conteúdo e escolhe os grupos que vão recebê-lo.',
-      '',
-      ...(passos.length > 0 ? ['*Para começar:*', ...passos, ''] : []),
-      '━━━━━━━━━━━━━━━━━━━━',
-      ...(secoes.length > 0 ? secoes : [
-        '',
-        '*⏳ Painel ainda não configurado*',
-        'Ainda não há comandos liberados para sua conta.',
-        'Peça ao administrador para liberar o acesso.'
-      ]),
+      '*PASSO A PASSO*',
+      '1️⃣ Busque e confirme os grupos',
+      '2️⃣ Salve um texto ou foto',
+      '3️⃣ Inicie o envio',
+      ...(secoes.length > 0 ? secoes : ['', '⏳ Nenhum comando liberado ainda.']),
       '',
       '━━━━━━━━━━━━━━━━━━━━',
-      '',
-      '💡 `/disparar` faz um teste real do primeiro item da fila em cada grupo ativo. Para iniciar a automação, use `/iniciardisparo`; defina o intervalo com `/tempo MINUTOS`.',
-      'ℹ️ Envie `/menu` ou `/ajuda` para abrir este painel novamente.',
-      `📞 Se precisar de ajuda, fale com o administrador: ${numeroAdminContato}.`,
+      'ℹ️ */menu* abre este painel',
+      '📞 Ajuda: ' + numeroAdminContato
     ].join('\n');
   }
 
