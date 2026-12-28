@@ -161,6 +161,8 @@ function identidadeCorrespondeAoNumero(
   numero: string,
   identidades: Set<string>
 ): boolean {
+  const semNono = (n: string) => n.replace(/^(55\d{2})9(\d{8})$/, "$1$2");
+  if (semNono(identidade.numero) === semNono(numero)) return true;
   return identidade.numero === numero ||
     identidade.candidatos.some(candidato =>
       identidades.has(candidato) || identidades.has(somenteNumero(candidato))
