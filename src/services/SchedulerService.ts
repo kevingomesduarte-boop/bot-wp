@@ -177,7 +177,13 @@ export class SchedulerService {
         return;
       }
 
-      const indice = state.indiceFila % conteudos.length;
+      let indice = state.indiceFila % conteudos.length;
+    if (conteudos.length >= 3) {
+      do {
+        indice = Math.floor(Math.random() * conteudos.length);
+      } while (indice === (state as any).ultimo);
+    }
+    (state as any).ultimo = indice;
       const item = conteudos[indice];
       if (!item) return;
       state.indiceFila = (indice + 1) % conteudos.length;

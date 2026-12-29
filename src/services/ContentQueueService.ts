@@ -337,6 +337,10 @@ export class ContentQueueService {
       : `🗑️ Item ${indice} removido da fila.`;
   }
 
+  public static ultimaFoto(): any {
+    return [...getContentQueue()].reverse().find(item => item.type === 'image');
+  }
+
   public static caminhoDaMidia(mediaFile: string): string {
     return mediaPath(mediaFile);
   }

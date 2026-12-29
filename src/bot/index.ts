@@ -370,7 +370,7 @@ async function receberMensagem(client: any, message: any): Promise<void> {
         '▶️ */iniciardisparo*\n     Liga o envio automático',
         '⏹️ */parardisparo*\n     Desliga o envio',
         '⏱️ */tempo* MINUTOS\n     Intervalo entre os envios',
-        '🧹 */apagarmensagem* MINUTOS\n     Apaga para todos o que o bot enviou',
+        '🧹 */apagarmensagem* MINUTOS\n     Limpa a conversa no seu celular',
         '',
         '┏━━ ⚙️ *SISTEMA*',
         '',
@@ -596,6 +596,10 @@ async function processarComandoCliente(client: any, message: any, numeroCliente:
     '/buscagrupo': 'buscagrupo',
     '/confirmagrupos': 'confirmagrupos',
     '/removergruposinativos': 'removergruposinativos',
+    '/limparconversas': 'apagarmensagem',
+    '/status': 'disparar',
+    '/limpargrupos': 'removergruposinativos',
+    '/confirmarlimpeza': 'removergruposinativos',
     '/disparar': 'disparar',
     '/iniciardisparo': 'iniciardisparo',
     '/parardisparo': 'parardisparo',
@@ -673,6 +677,43 @@ async function processarComandoCliente(client: any, message: any, numeroCliente:
   }
   if (texto.toLowerCase() === '/confirmagrupos') {
     await client.sendText(destino, await AdminController.confirmarGrupos(client));
+    return;
+  }
+  if (/^\/status(?:\s|$)/i.test(texto)) {
+    const resto = texto.slice(7).trim();
+    const tipo = resto.split(/\s+/, 1)[0]?.toLowerCase() ?? '';
+    const mensagem = resto.slice(tipo.length).trim();
+    try {
+      let resposta = [
+        '📸 *COMANDOS DE STATUS*', '',
+        '*/status texto* MENSAGEM', '*/status foto* (última foto salva)', '*/status apagar*'
+      ].join('\n');
+      if (tipo === 'texto' && mensagem) resposta = await client.statusTexto(mensagem);
+      if (tipo === 'apagar') resposta = await client.apagarStatus();
+      if (tipo === 'foto') {
+        const foto = ContentQueueService.ultimaFoto();
+        resposta = foto
+          ? await client.statusFoto(ContentQueueService.caminhoDaMidia(foto.mediaFile), foto.content)
+          : '❌ Salve uma foto primeiro com /foto.';
+      }
+      await client.sendText(destino, resposta);
+    } catch (erro) {
+      console.error('❌ Erro no status:', erro);
+      await client.sendText(destino, '❌ Não consegui publicar o status. Veja o log.');
+    }
+    return;
+  }
+  if (texto.toLowerCase() === '/limparconversas') {
+    await client.sendText(destino, await client.limparConversas());
+    return;
+  }
+  if (texto.toLowerCase() === '/limpargrupos') {
+    await client.sendText(destino, await client.listarGruposFechados());
+    return;
+  }
+  if (texto.toLowerCase() === '/confirmarlimpeza') {
+    await client.sendText(destino, await client.sairDosListados());
+    await client.sendText(destino, await AdminController.removerGruposInativos(client));
     return;
   }
   if (texto.toLowerCase() === '/removergruposinativos') {

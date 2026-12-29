@@ -263,6 +263,80 @@ export class WhatsAppSession {
     return `data:${message.mimetype || 'application/octet-stream'};base64,${buffer.toString('base64')}`;
   }
 
+  private listaLimpeza: { ids: string[]; ate: number } = { ids: [], ate: 0 };
+
+  public async listarGruposFechados(): Promise<string> {
+    const grupos = Object.values(await this.socket.groupFetchAllParticipating()) as any[];
+    const meus = [this.socket.user?.id, this.socket.user?.lid]
+      .filter(Boolean).map(id => jidNormalizedUser(id as string));
+    const fechados = grupos.filter(g => {
+      if (!g.announce || g.isCommunity || g.isCommunityAnnounce) return false;
+      const eu = g.participants.find((x: any) =>
+        [x.id, x.lid, x.phoneNumber].some(id => id && meus.includes(jidNormalizedUser(id))));
+      return Boolean(eu) && !eu.admin;
+    }).slice(0, 20);
+    this.listaLimpeza = { ids: fechados.map(g => g.id), ate: Date.now() + 10 * 60 * 1000 };
+    if (fechados.length === 0) return '✅ Nenhum grupo onde só o admin envia.';
+    return ['🧽 *GRUPOS QUE VÃO SAIR*', '',
+      ...fechados.map((g, n) => (n + 1) + '. ' + g.subject), '',
+      'Para sair, envie */confirmarlimpeza* em até 10 minutos.',
+      'Essa ação não pode ser desfeita pelo bot.'].join('\n');
+  }
+
+  public async sairDosListados(): Promise<string> {
+    const { ids, ate } = this.listaLimpeza;
+    this.listaLimpeza = { ids: [], ate: 0 };
+    if (ids.length === 0 || Date.now() > ate) return '⚠️ Envie */limpargrupos* primeiro.';
+    let saiu = 0;
+    for (const id of ids) {
+      try {
+        await this.socket.groupLeave(id);
+        saiu++;
+        await this.socket.chatModify({ delete: true, lastMessages: [] }, id).catch(() => {});
+      } catch (erro) {
+        console.error('Não consegui sair do grupo ' + id, erro);
+      }
+      await new Promise(ok => setTimeout(ok, 3000));
+    }
+    return '✅ Saí de ' + saiu + ' de ' + ids.length + ' grupo(s).';
+  }
+
+  private ultimoStatus: { key: any; publico: string[] } | null = null;
+
+  private async publicoStatus(): Promise<string[]> {
+    const grupos = Object.values(await this.socket.groupFetchAllParticipating()) as any[];
+    const ids = grupos.flatMap(g => g.participants.map((x: any) => x.phoneNumber || x.id))
+      .concat(this.socket.user?.id ?? '')
+      .filter((id: string) => id.endsWith('@s.whatsapp.net'))
+      .map((id: string) => jidNormalizedUser(id));
+    return [...new Set<string>(ids)].slice(0, 1000);
+  }
+
+  private async publicar(conteudo: any): Promise<string> {
+    const publico = await this.publicoStatus();
+    const enviado = await this.socket.sendMessage('status@broadcast', conteudo,
+      { statusJidList: publico, broadcast: true, backgroundColor: '#1f7a4d', font: 1 } as any);
+    if (!enviado) throw new Error('O WhatsApp não confirmou o status.');
+    this.ultimoStatus = { key: enviado.key, publico };
+    return '✅ Status publicado.';
+  }
+
+  public async statusTexto(texto: string): Promise<string> {
+    return this.publicar({ text: texto });
+  }
+
+  public async statusFoto(caminho: string, legenda: string): Promise<string> {
+    return this.publicar({ image: readFileSync(caminho), caption: legenda, mimetype: 'image/jpeg' });
+  }
+
+  public async apagarStatus(): Promise<string> {
+    if (!this.ultimoStatus) return '⚠️ Não há status recente para apagar.';
+    const { key, publico } = this.ultimoStatus;
+    await this.socket.sendMessage('status@broadcast', { delete: key }, { statusJidList: publico } as any);
+    this.ultimoStatus = null;
+    return '🗑️ Último status apagado.';
+  }
+
   public async getAllGroups(): Promise<Array<{ id: string; name: string; formattedTitle: string }>> {
     const groups = await this.socket.groupFetchAllParticipating();
     return Object.values(groups).map(group => ({
@@ -304,16 +378,34 @@ export class WhatsAppSession {
 
   private guardarEnviada(key: any): void {
     if (!key?.remoteJid?.endsWith('@g.us')) return;
+    this.ultimas.set(key.remoteJid, { key, messageTimestamp: Math.floor(Date.now() / 1000) });
     writeFileSync(this.arquivoEnviadas(), JSON.stringify([...this.lerEnviadas(), key]));
   }
 
   public async clearChat(chatId: string, _includeStarred = false): Promise<boolean> {
     const jid = baileysJid(chatId);
-    const key = this.lerEnviadas().find(item => item.remoteJid === jid);
-    if (!key) return true;
-    await this.socket.sendMessage(jid, { delete: key });
-    writeFileSync(this.arquivoEnviadas(), JSON.stringify(this.lerEnviadas().filter(item => item.id !== key.id)));
+    const ultima = this.ultimas.get(jid);
+    if (ultima) await this.socket.chatModify({ clear: true, lastMessages: [ultima] } as any, jid);
     return true;
+  }
+
+  private ultimas = new Map<string, any>();
+
+  public async limparConversas(): Promise<string> {
+    let limpos = 0;
+    let falhas = 0;
+    for (const jid of [...this.ultimas.keys()]) {
+      try {
+        await this.clearChat(jid);
+        limpos++;
+      } catch (erro) {
+        falhas++;
+        console.error('Não consegui limpar a conversa ' + jid, erro);
+      }
+      await new Promise(ok => setTimeout(ok, 1000));
+    }
+    if (limpos + falhas === 0) return '⚠️ Ainda não recebi mensagens dos grupos. Tente daqui a alguns minutos.';
+    return '🧼 Pedido de limpeza enviado para ' + limpos + ' grupo(s). Falhas: ' + falhas + '.';
   }
 
   public async close(): Promise<void> {
@@ -390,6 +482,9 @@ export class WhatsAppSession {
   }
 
   private dispatchMessage(rawMessage: WAMessage): void {
+    if (rawMessage.key.remoteJid?.endsWith('@g.us')) {
+      this.ultimas.set(rawMessage.key.remoteJid, { key: rawMessage.key, messageTimestamp: rawMessage.messageTimestamp });
+    }
     const id = rawMessage.key.id;
     if (id) {
       const messageKey = `${rawMessage.key.remoteJid ?? ''}:${id}`;
