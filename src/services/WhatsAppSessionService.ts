@@ -382,7 +382,7 @@ export class WhatsAppSession {
     const jid = baileysJid(chatId);
     const grupo = await this.socket.groupMetadata(jid);
     await this.socket.sendMessage(jid, {
-      text: aviso ? '@todos ' + aviso : '@todos',
+      text: aviso || '📢',
       mentions: grupo.participants.map(p => p.id)
     });
   }
@@ -394,7 +394,7 @@ export class WhatsAppSession {
       const arquivo = 'data/mencionar-' + this.options.phoneNumber.replace(/\D/g, '') + '.json';
       if (JSON.parse(readFileSync(arquivo, 'utf8')).ativo !== true) return { texto };
       const grupo = await this.socket.groupMetadata(jid);
-      return { texto: (texto + '\n\n@todos').trim(), mentions: grupo.participants.map(p => p.id) };
+      return { texto: texto, mentions: grupo.participants.map(p => p.id) };
     } catch {
       return { texto };
     }
