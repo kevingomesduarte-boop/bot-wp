@@ -312,13 +312,46 @@ export class WhatsAppSession {
     return [...new Set<string>(ids)].slice(0, 1000);
   }
 
+  private statusGrupos: { jid: string; key: any }[] = [];
+
   private async publicar(conteudo: any): Promise<string> {
-    const publico = await this.publicoStatus();
-    const enviado = await this.socket.sendMessage('status@broadcast', conteudo,
-      { statusJidList: publico, broadcast: true, backgroundColor: '#1f7a4d', font: 1 } as any);
-    if (!enviado) throw new Error('O WhatsApp não confirmou o status.');
-    this.ultimoStatus = { key: enviado.key, publico };
-    return '✅ Status publicado.';
+    let meu = '❌';
+    try {
+      const publico = await this.publicoStatus();
+      const enviado = await this.socket.sendMessage('status@broadcast', conteudo,
+        { statusJidList: publico, broadcast: true, backgroundColor: '#1f7a4d', font: 1 } as any);
+      if (enviado) {
+        this.ultimoStatus = { key: enviado.key, publico };
+        meu = '✅';
+      }
+    } catch (erro) {
+      console.error('Erro no meu status:', erro);
+    }
+
+    const eu = [this.socket.user?.id, this.socket.user?.lid]
+      .filter(Boolean).map(id => jidNormalizedUser(id as string));
+    const grupos = (Object.values(await this.socket.groupFetchAllParticipating()) as any[]).filter(g => {
+      if (g.isCommunity || g.isCommunityAnnounce) return false;
+      if (!g.announce) return true;
+      return g.participants.some((x: any) => x.admin &&
+        [x.id, x.lid, x.phoneNumber].some(id => id && eu.includes(jidNormalizedUser(id))));
+    }).slice(0, 30);
+
+    this.statusGrupos = [];
+    let falhas = 0;
+    for (const g of grupos) {
+      try {
+        const enviado = await this.socket.sendMessage(g.id, conteudo,
+          { groupStatus: true, backgroundColor: '#1f7a4d', font: 1 } as any);
+        if (!enviado) throw new Error('sem confirmação');
+        this.statusGrupos.push({ jid: g.id, key: enviado.key });
+      } catch (erro) {
+        falhas++;
+        console.error('Erro no status do grupo ' + g.id, erro);
+      }
+      await new Promise(ok => setTimeout(ok, 5000));
+    }
+    return 'Meu status: ' + meu + '\nStatus em grupos: ' + this.statusGrupos.length + ' | Falhas: ' + falhas;
   }
 
   public async statusTexto(texto: string): Promise<string> {
@@ -330,11 +363,19 @@ export class WhatsAppSession {
   }
 
   public async apagarStatus(): Promise<string> {
-    if (!this.ultimoStatus) return '⚠️ Não há status recente para apagar.';
-    const { key, publico } = this.ultimoStatus;
-    await this.socket.sendMessage('status@broadcast', { delete: key }, { statusJidList: publico } as any);
-    this.ultimoStatus = null;
-    return '🗑️ Último status apagado.';
+    if (!this.ultimoStatus && this.statusGrupos.length === 0) return '⚠️ Não há status recente para apagar.';
+    if (this.ultimoStatus) {
+      const { key, publico } = this.ultimoStatus;
+      await this.socket.sendMessage('status@broadcast', { delete: key }, { statusJidList: publico } as any);
+      this.ultimoStatus = null;
+    }
+    for (const { jid, key } of this.statusGrupos) {
+      await this.socket.sendMessage(jid, { delete: key }, { groupStatus: true } as any)
+        .catch(erro => console.error('Não apaguei o status em ' + jid, erro));
+      await new Promise(ok => setTimeout(ok, 2000));
+    }
+    this.statusGrupos = [];
+    return '🗑️ Pedido para apagar os status enviado.';
   }
 
   public async getAllGroups(): Promise<Array<{ id: string; name: string; formattedTitle: string }>> {
