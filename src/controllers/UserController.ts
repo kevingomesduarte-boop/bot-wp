@@ -77,7 +77,7 @@ export class UserController {
       conteudo: '📋 */conteudo*\n     Mostra a sua fila',
       excluirconteudo: '🗑️ */excluirconteudo* NÚMERO\n     Apaga um item da fila',
       buscagrupo: '🔎 */buscagrupo*\n     Busca todos os seus grupos',
-      confirmagrupos: '✅ */confirmagrupos*\n     Confirma quem vai receber',
+      confirmagrupos: '✅ */confirmagrupos*\n     Confirma quem vai receber\n📣 */mencionar* TEXTO\n     Envie dentro do grupo',
       listargrupos: '📋 */listargrupos*\n     Mostra os grupos e o status',
       removergruposinativos: '🧽 */removergruposinativos*\n     Limpa os grupos inativos\n🚪 */limpargrupos*\n     Mostra grupos fechados\n✔️ */confirmarlimpeza*\n     Sai dos grupos mostrados',
       entra: '🔗 */entra* LINK\n     Abre o convite de um grupo',

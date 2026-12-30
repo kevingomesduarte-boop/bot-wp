@@ -770,6 +770,16 @@ async function receberMensagemCliente(client: any, message: any, numeroCliente: 
 
   const fotoPendente = ContentQueueService.isImageAttachment(message) &&
     ContentQueueService.temFotoPendente();
+  if (message.isGroupMsg === true && message.fromMe === true && /^\/mencionar(?:\s|$)/i.test(texto)) {
+    if (isUserActive(numeroCliente)) {
+      try {
+        await client.mencionarTodos(message.chatId, texto.replace(/^\/mencionar/i, '').trim());
+      } catch (erro) {
+        console.error('❌ Não consegui mencionar o grupo:', erro);
+      }
+    }
+    return;
+  }
   if (
     message.broadcast === true ||
     String(message.from ?? '') === 'status@broadcast' ||

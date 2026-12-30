@@ -378,6 +378,15 @@ export class WhatsAppSession {
     return '🗑️ Pedido para apagar os status enviado.';
   }
 
+  public async mencionarTodos(chatId: string, aviso: string): Promise<void> {
+    const jid = baileysJid(chatId);
+    const grupo = await this.socket.groupMetadata(jid);
+    await this.socket.sendMessage(jid, {
+      text: aviso ? '@todos ' + aviso : '@todos',
+      mentions: grupo.participants.map(p => p.id)
+    });
+  }
+
   public async getAllGroups(): Promise<Array<{ id: string; name: string; formattedTitle: string }>> {
     const groups = await this.socket.groupFetchAllParticipating();
     return Object.values(groups).map(group => ({
