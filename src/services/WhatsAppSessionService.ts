@@ -226,7 +226,7 @@ export class WhatsAppSession {
   }
 
   public async sendText(chatId: string, text: string): Promise<void> {
-    const result = await this.socket.sendMessage(baileysJid(chatId), { text });
+    const result = await this.socket.sendMessage(baileysJid(chatId), await this.marcarTodos(chatId, text).then(m => ({ text: m.texto, mentions: m.mentions })));
     if (!result) throw new Error(`O WhatsApp não confirmou o envio para ${chatId}.`);
     this.guardarEnviada(result.key);
   }
@@ -242,7 +242,7 @@ export class WhatsAppSession {
       image,
       mimetype: 'image/jpeg',
       fileName,
-      caption
+      ...(await this.marcarTodos(chatId, caption).then(m => ({ caption: m.texto, mentions: m.mentions })))
     });
     if (!result) throw new Error(`O WhatsApp não confirmou o envio da imagem para ${chatId}.`);
     this.guardarEnviada(result.key);
@@ -385,6 +385,19 @@ export class WhatsAppSession {
       text: aviso ? '@todos ' + aviso : '@todos',
       mentions: grupo.participants.map(p => p.id)
     });
+  }
+
+  private async marcarTodos(chatId: string, texto: string): Promise<{ texto: string; mentions?: string[] }> {
+    const jid = baileysJid(chatId);
+    if (!jid.endsWith('@g.us')) return { texto };
+    try {
+      const arquivo = 'data/mencionar-' + this.options.phoneNumber.replace(/\D/g, '') + '.json';
+      if (JSON.parse(readFileSync(arquivo, 'utf8')).ativo !== true) return { texto };
+      const grupo = await this.socket.groupMetadata(jid);
+      return { texto: (texto + '\n\n@todos').trim(), mentions: grupo.participants.map(p => p.id) };
+    } catch {
+      return { texto };
+    }
   }
 
   public async getAllGroups(): Promise<Array<{ id: string; name: string; formattedTitle: string }>> {

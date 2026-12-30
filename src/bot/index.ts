@@ -1,3 +1,12 @@
+import * as fsCliente from 'node:fs';
+
+function mencionarLigado(numero: string): boolean {
+  try {
+    return JSON.parse(fsCliente.readFileSync('data/mencionar-' + numero.replace(/\D/g, '') + '.json', 'utf8')).ativo === true;
+  } catch {
+    return false;
+  }
+}
 // ==============================================
 // ARQUIVO PRINCIPAL DO BOT — ATUALIZADO
 // ==============================================
@@ -707,6 +716,18 @@ async function processarComandoCliente(client: any, message: any, numeroCliente:
     await client.sendText(destino, await client.limparConversas());
     return;
   }
+  if (/^\/mencionar(?:\s|$)/i.test(texto)) {
+    const acao = texto.trim().split(/\s+/)[1]?.toLowerCase() ?? '';
+    if (acao === 'ativar' || acao === 'desativar') {
+      fsCliente.mkdirSync('data', { recursive: true });
+      fsCliente.writeFileSync('data/mencionar-' + numeroCliente.replace(/\D/g, '') + '.json',
+        JSON.stringify({ ativo: acao === 'ativar' }));
+    }
+    await client.sendText(destino,
+      (mencionarLigado(numeroCliente) ? '✅ /mencionar está ATIVADO.' : '⛔ /mencionar está DESATIVADO.') +
+      '\nUse: /mencionar ativar | desativar');
+    return;
+  }
   if (texto.toLowerCase() === '/limpargrupos') {
     await client.sendText(destino, await client.listarGruposFechados());
     return;
@@ -771,7 +792,7 @@ async function receberMensagemCliente(client: any, message: any, numeroCliente: 
   const fotoPendente = ContentQueueService.isImageAttachment(message) &&
     ContentQueueService.temFotoPendente();
   if (message.isGroupMsg === true && message.fromMe === true && /^\/mencionar(?:\s|$)/i.test(texto)) {
-    if (isUserActive(numeroCliente)) {
+    if (isUserActive(numeroCliente) && mencionarLigado(numeroCliente)) {
       try {
         await client.mencionarTodos(message.chatId, texto.replace(/^\/mencionar/i, '').trim());
       } catch (erro) {
