@@ -607,6 +607,7 @@ async function processarComandoCliente(client: any, message: any, numeroCliente:
     '/removergruposinativos': 'removergruposinativos',
     '/limparconversas': 'apagarmensagem',
     '/status': 'disparar',
+    '/statusfoto': 'disparar',
     '/limpargrupos': 'removergruposinativos',
     '/confirmarlimpeza': 'removergruposinativos',
     '/disparar': 'disparar',
@@ -614,6 +615,7 @@ async function processarComandoCliente(client: any, message: any, numeroCliente:
     '/parardisparo': 'parardisparo',
     '/tempo': 'tempo',
     '/apagarmensagem': 'apagarmensagem',
+    '/excluirmensagem': 'apagarmensagem',
   };
   const comando = (texto.split(/\s+/, 1)[0]?.toLowerCase() ?? '').replace(/[,:;.]+$/, '');
   const permissaoNecessaria = permissoesPorComando[comando];
@@ -688,6 +690,20 @@ async function processarComandoCliente(client: any, message: any, numeroCliente:
     await client.sendText(destino, await AdminController.confirmarGrupos(client));
     return;
   }
+  if (/^\/statusfoto(?:\s|$)/i.test(texto)) {
+    if (message.type !== 'image') {
+      await client.sendText(destino, '🖼️ Envie a foto e escreva /statusfoto na legenda.');
+      return;
+    }
+    try {
+      const legenda = texto.replace(/^\/statusfoto/i, '').trim();
+      await client.sendText(destino, await client.statusImagem(message, legenda));
+    } catch (erro) {
+      console.error('❌ Erro no statusfoto:', erro);
+      await client.sendText(destino, '❌ Não consegui publicar a foto. Veja o log.');
+    }
+    return;
+  }
   if (/^\/status(?:\s|$)/i.test(texto)) {
     const resto = texto.slice(7).trim();
     const tipo = resto.split(/\s+/, 1)[0]?.toLowerCase() ?? '';
@@ -739,6 +755,11 @@ async function processarComandoCliente(client: any, message: any, numeroCliente:
   }
   if (texto.toLowerCase() === '/removergruposinativos') {
     await client.sendText(destino, await AdminController.removerGruposInativos(client));
+    return;
+  }
+  if (/^\/(?:apagar|excluir)mensagem(?:\s|$)/i.test(texto)) {
+    const minutos = Number(texto.trim().split(/\s+/)[1] ?? NaN);
+    await client.sendText(destino, client.definirLimpezaAutomatica(minutos));
     return;
   }
   if (/^\/apagarmensagem(?:\s|$)/i.test(texto)) {

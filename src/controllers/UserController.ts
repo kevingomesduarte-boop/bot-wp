@@ -81,7 +81,7 @@ export class UserController {
       listargrupos: '📋 */listargrupos*\n     Mostra os grupos e o status',
       removergruposinativos: '🧽 */removergruposinativos*\n     Limpa os grupos inativos\n🚪 */limpargrupos*\n     Mostra grupos fechados\n✔️ */confirmarlimpeza*\n     Sai dos grupos mostrados',
       entra: '🔗 */entra* LINK\n     Abre o convite de um grupo',
-      disparar: '🧪 */disparar*\n     Envia 1 vez para os grupos\n📸 */status*\n     Publica no seu status',
+      disparar: '🧪 */disparar*\n     Envia 1 vez para os grupos\n📸 */status*\n     Publica no seu status\n🖼️ */statusfoto*\n     Escreva na legenda da foto',
       iniciardisparo: '▶️ */iniciardisparo*\n     Liga o envio automático',
       tempo: '⏱️ */tempo* MINUTOS\n     Intervalo entre os envios',
       parardisparo: '⏹️ */parardisparo*\n     Desliga o envio',

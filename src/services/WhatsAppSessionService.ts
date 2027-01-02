@@ -354,6 +354,12 @@ export class WhatsAppSession {
     return 'Meu status: ' + meu + '\nStatus em grupos: ' + this.statusGrupos.length + ' | Falhas: ' + falhas;
   }
 
+  public async statusImagem(message: any, legenda: string): Promise<string> {
+    const dados = await this.downloadMedia(message);
+    const imagem = Buffer.from(dados.replace(/^data:[^,]*,/, ''), 'base64');
+    return this.publicar({ image: imagem, caption: legenda });
+  }
+
   public async statusTexto(texto: string): Promise<string> {
     return this.publicar({ text: texto });
   }
@@ -471,7 +477,47 @@ export class WhatsAppSession {
     return '🧼 Pedido de limpeza enviado para ' + limpos + ' grupo(s). Falhas: ' + falhas + '.';
   }
 
+  private relogio: ReturnType<typeof setInterval> | null = null;
+  private relogioLido = false;
+
+  private arquivoRelogio(): string {
+    return 'data/limpeza-' + this.options.sessionName + '.json';
+  }
+
+  private ligarRelogio(minutos: number): void {
+    if (this.relogio) clearInterval(this.relogio);
+    this.relogio = null;
+    if (minutos <= 0) return;
+    this.relogio = setInterval(() => {
+      this.limparConversas()
+        .then(resultado => console.log('Limpeza automática: ' + resultado))
+        .catch(erro => console.error('Erro na limpeza automática:', erro));
+    }, minutos * 60 * 1000);
+  }
+
+  private retomarRelogio(): void {
+    if (this.relogioLido) return;
+    this.relogioLido = true;
+    try {
+      this.ligarRelogio(JSON.parse(readFileSync(this.arquivoRelogio(), 'utf8')).minutos);
+    } catch {}
+  }
+
+  public definirLimpezaAutomatica(minutos: number): string {
+    if (!Number.isInteger(minutos) || (minutos !== 0 && (minutos < 5 || minutos > 1440))) {
+      return '⏱️ Use /apagarmensagem MINUTOS (de 5 a 1440). Para desligar: /apagarmensagem 0';
+    }
+    mkdirSync('data', { recursive: true });
+    writeFileSync(this.arquivoRelogio(), JSON.stringify({ minutos }));
+    this.relogioLido = true;
+    this.ligarRelogio(minutos);
+    return minutos === 0
+      ? '⛔ Limpeza automática desligada.'
+      : '✅ Vou limpar as conversas dos grupos a cada ' + minutos + ' minutos.';
+  }
+
   public async close(): Promise<void> {
+    if (this.relogio) clearInterval(this.relogio);
     if (this.closed) return;
     this.closed = true;
     try {
@@ -545,6 +591,7 @@ export class WhatsAppSession {
   }
 
   private dispatchMessage(rawMessage: WAMessage): void {
+    this.retomarRelogio();
     if (rawMessage.key.remoteJid?.endsWith('@g.us')) {
       this.ultimas.set(rawMessage.key.remoteJid, { key: rawMessage.key, messageTimestamp: rawMessage.messageTimestamp });
     }
